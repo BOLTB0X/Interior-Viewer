@@ -1,10 +1,14 @@
 import * as THREE from "three";
 
 export class Chair {
-  public create(scene: THREE.Scene): void {
+  public create(): THREE.Group {
+    const group = new THREE.Group();
+
+    group.name = "Chair";
+
     const woodMaterial = new THREE.MeshStandardMaterial({
       color: 0x8b4513,
-      roughness: 0.9,
+      roughness: 0.65,
       metalness: 0.0,
     });
 
@@ -25,7 +29,7 @@ export class Chair {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
 
-      scene.add(mesh);
+      group.add(mesh);
 
       return mesh;
     };
@@ -37,11 +41,11 @@ export class Chair {
     createBox(1.5, 1.2, 0.15, 0, 1.75, -0.675);
 
     // Legs
-    const legHeight = 1.0;
+    createBox(0.15, 1.0, 0.15, -0.6, 0.5, -0.6);
+    createBox(0.15, 1.0, 0.15, 0.6, 0.5, -0.6);
+    createBox(0.15, 1.0, 0.15, -0.6, 0.5, 0.6);
+    createBox(0.15, 1.0, 0.15, 0.6, 0.5, 0.6);
 
-    createBox(0.15, legHeight, 0.15, -0.6, 0.5, -0.6);
-    createBox(0.15, legHeight, 0.15, 0.6, 0.5, -0.6);
-    createBox(0.15, legHeight, 0.15, -0.6, 0.5, 0.6);
-    createBox(0.15, legHeight, 0.15, 0.6, 0.5, 0.6);
+    return group;
   }
 }

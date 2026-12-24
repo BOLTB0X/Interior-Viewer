@@ -1,0 +1,331 @@
+import ambientLightIconUrl from "../assets/ambientLight.png";
+import cameraIconUrl from "../assets/camera.png";
+import directionalLightIconUrl from "../assets/directionalLight.png";
+
+import { ObjectManager } from "../objects/ObjectManager";
+import type { ObjectType, SceneObject } from "../objects/SceneObject";
+
+type CategoryKey = "objects" | "lights" | "cameras";
+
+export class HierarchyPanel {
+  private container: HTMLElement;
+  private objectManager: ObjectManager;
+  private folderElements = new Map<string, HTMLElement>();
+
+  private selectedId: string | null = null;
+  private movingId: string | null = null;
+  private deletedObjects = new Map<string, SceneObject>();
+  private sceneOpen = true;
+  private openCategories = new Set<CategoryKey>([
+    "objects",
+    "lights",
+    "cameras",
+  ]);
+
+  private onInspectorOpen?: (object: SceneObject) => void;
+  private onSelect?: (object: SceneObject | null) => void;
+  private onMoveStart?: (object: SceneObject) => void;
+  private onMoveEnd?: (object: SceneObject) => void;
+
+  constructor(
+    container: HTMLElement,
+    objectManager: ObjectManager,
+    onSelect?: (object: SceneObject | null) => void,
+    onMoveStart?: (object: SceneObject) => void,
+    onMoveEnd?: (object: SceneObject) => void,
+    onInspectorOpen?: (object: SceneObject) => void,
+  ) {
+    this.container = container;
+    this.objectManager = objectManager;
+    this.onSelect = onSelect;
+    this.onMoveStart = onMoveStart;
+    this.onMoveEnd = onMoveEnd;
+    this.onInspectorOpen = onInspectorOpen;
+
+    this.render();
+  }
+
+  public render(): void {
+    this.container.replaceChildren();
+    this.container.classList.add("scene-hierarchy-tree");
+    this.folderElements.clear();
+
+    const tree = document.createElement("div");
+    tree.className = "unity-hierarchy";
+
+    const title = document.createElement("div");
+    title.className = "unity-hierarchy-title";
+    title.textContent = "Hierarchy";
+    tree.appendChild(title);
+
+    const sceneRow = this.createFolderRow("Scene", "scene", this.sceneOpen);
+    sceneRow.addEventListener("click", () => {
+      this.sceneOpen = !this.sceneOpen;
+      this.render();
+    });
+    tree.appendChild(sceneRow);
+
+    if (this.sceneOpen) {
+      this.addCategory(tree, "objects", "Objects");
+      this.addCategory(tree, "lights", "Lights");
+      this.addCategory(tree, "cameras", "Cameras");
+    }
+
+    this.container.appendChild(tree);
+  }
+
+  private addCategory(
+    tree: HTMLElement,
+    key: CategoryKey,
+    label: string,
+  ): void {
+    const isOpen = this.openCategories.has(key);
+    const folder = this.createFolderRow(
+      label,
+      "category",
+      isOpen,
+      1,
+      key === "objects" ? () => this.showCreateMenu(folder) : undefined,
+    );
+    folder.addEventListener("click", () => {
+      if (isOpen) this.openCategories.delete(key);
+      else this.openCategories.add(key);
+      this.render();
+    });
+    tree.appendChild(folder);
+
+    if (!isOpen) return;
+
+    const items = this.objectManager
+      .getObjects()
+      .filter((item) => {
+        if (key === "objects") return item.category === "object";
+        if (key === "lights") return item.category === "light";
+        return item.category === "camera";
+      });
+
+    for (const item of items) {
+      tree.appendChild(this.createItemRow(item));
+    }
+  }
+
+  private createFolderRow(
+    label: string,
+    kind: "scene" | "category",
+    isOpen: boolean,
+    depth = 0,
+    onAdd?: () => void,
+  ): HTMLElement {
+    const row = document.createElement("div");
+    row.className = `unity-folder-row unity-${kind}-row`;
+    row.style.paddingLeft = `${12 + depth * 22}px`;
+
+    const caret = document.createElement("span");
+    caret.className = "unity-caret";
+    caret.textContent = isOpen ? "⌄" : "›";
+
+    const folderIcon = document.createElement("span");
+    folderIcon.className = "unity-folder-icon";
+    folderIcon.textContent = "▰";
+
+    const name = document.createElement("span");
+    name.className = "unity-folder-name";
+    name.textContent = label;
+
+    row.append(caret, folderIcon, name);
+
+    if (onAdd) {
+      const add = document.createElement("button");
+      add.className = "unity-add-button";
+      add.textContent = "+";
+      add.title = "Create object";
+      add.addEventListener("click", (event) => {
+        event.stopPropagation();
+        onAdd();
+      });
+      row.appendChild(add);
+    }
+    return row;
+  }
+
+  private showCreateMenu(folder: HTMLElement): void {
+    folder.querySelector(".unity-create-menu")?.remove();
+
+    const menu = document.createElement("div");
+    menu.className = "unity-create-menu";
+
+    const options: Array<{ label: string; type: ObjectType }> = [
+      { label: "Sphere", type: "sphere" },
+      { label: "Cube", type: "cube" },
+      { label: "Chair", type: "chair" },
+      { label: "Desk", type: "desk" },
+    ];
+
+    for (const option of options) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.textContent = option.label;
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.createAndMove(option.type);
+      });
+      menu.appendChild(item);
+    }
+
+    folder.appendChild(menu);
+  }
+
+  private createAndMove(type: ObjectType): void {
+    const sceneObject = this.objectManager.createObject(type);
+    this.selectedId = sceneObject.id;
+    this.onSelect?.(sceneObject);
+    this.movingId = sceneObject.id;
+    this.onMoveStart?.(sceneObject);
+    this.openCategories.add("objects");
+    this.render();
+  }
+
+  private createItemRow(sceneObject: SceneObject): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "unity-item-row";
+    row.classList.toggle("is-selected", sceneObject.id === this.selectedId);
+    row.classList.toggle("is-moving", sceneObject.id === this.movingId);
+    row.dataset.objectId = sceneObject.id;
+    row.style.paddingLeft =
+      sceneObject.category === "object" ? "58px" : "76px";
+    this.folderElements.set(sceneObject.id, row);
+
+    const icon = document.createElement("span");
+    icon.className = "unity-object-icon";
+
+    const imageUrl = this.getIconUrl(sceneObject);
+    if (imageUrl) {
+      const image = document.createElement("img");
+      image.src = imageUrl;
+      image.alt = "";
+      icon.appendChild(image);
+    } else {
+      icon.textContent = this.getObjectIcon(sceneObject);
+    }
+
+    const name = document.createElement("span");
+    name.className = "unity-item-name";
+    name.textContent = sceneObject.name;
+
+    const eye = document.createElement("button");
+    eye.className = "unity-eye";
+    eye.textContent = sceneObject.object.visible ? "◉" : "○";
+    eye.title = sceneObject.object.visible ? "Hide" : "Show";
+    eye.addEventListener("click", (event) => {
+      event.stopPropagation();
+      sceneObject.object.visible = !sceneObject.object.visible;
+      this.render();
+    });
+
+    row.append(icon, name);
+
+    if (sceneObject.category === "object") {
+      const move = document.createElement("button");
+      move.className = "unity-row-action unity-move";
+      move.textContent = sceneObject.id === this.movingId ? "Finish" : "Move";
+      move.title = move.textContent;
+      move.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.selectObject(sceneObject.id);
+        this.toggleMove(sceneObject);
+        this.render();
+      });
+
+      const remove = document.createElement("button");
+      remove.className = "unity-row-action unity-delete";
+      remove.textContent = "×";
+      remove.title = "Delete";
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.deleteObject(sceneObject.id);
+      });
+      row.append(move, remove);
+    }
+
+    row.append(eye);
+    row.addEventListener("click", () => {
+      this.selectObject(sceneObject.id);
+      this.onInspectorOpen?.(sceneObject);
+    });
+
+    return row;
+  }
+
+  private getIconUrl(sceneObject: SceneObject): string | null {
+    if (sceneObject.type === "camera") return cameraIconUrl;
+    if (sceneObject.type === "hemisphereLight") return ambientLightIconUrl;
+    if (sceneObject.type === "directionalLight") {
+      return directionalLightIconUrl;
+    }
+    return null;
+  }
+
+  private getObjectIcon(sceneObject: SceneObject): string {
+    if (sceneObject.type === "sphere") return "●";
+    if (sceneObject.type === "chair") return "▥";
+    if (sceneObject.type === "desk") return "▤";
+    return "◇";
+  }
+
+  private selectObject(id: string): void {
+    this.selectedId = id;
+    const object = this.objectManager.getObject(id);
+    this.onSelect?.(object ?? null);
+    this.updateSelectionStyle();
+  }
+
+  private toggleMove(sceneObject: SceneObject): void {
+    if (this.movingId === sceneObject.id) {
+      this.finishMove(sceneObject);
+      return;
+    }
+    if (this.movingId !== null) {
+      const previousObject = this.objectManager.getObject(this.movingId);
+      if (previousObject) this.finishMove(previousObject);
+    }
+    this.movingId = sceneObject.id;
+    this.onMoveStart?.(sceneObject);
+  }
+
+  public finishMove(sceneObject: SceneObject): void {
+    if (this.movingId !== sceneObject.id) return;
+    this.movingId = null;
+    this.onMoveEnd?.(sceneObject);
+    this.render();
+  }
+
+  private deleteObject(id: string): void {
+    const sceneObject = this.objectManager.getObject(id);
+    if (sceneObject) this.deletedObjects.set(id, sceneObject);
+    this.objectManager.removeObject(id);
+
+    if (this.movingId === id) {
+      this.movingId = null;
+      if (sceneObject) this.onMoveEnd?.(sceneObject);
+    }
+    if (this.selectedId === id) {
+      this.selectedId = null;
+      this.onSelect?.(null);
+    }
+    this.render();
+  }
+
+  public refresh(): void {
+    this.render();
+  }
+
+  public getSelectedId(): string | null {
+    return this.selectedId;
+  }
+
+  private updateSelectionStyle(): void {
+    for (const [id, element] of this.folderElements) {
+      element.classList.toggle("is-selected", id === this.selectedId);
+    }
+  }
+}

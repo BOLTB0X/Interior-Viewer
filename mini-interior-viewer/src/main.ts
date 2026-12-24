@@ -1,10 +1,18 @@
-import "./style.css";
+import "./css/style.css";
+import "./css/hierarchyPanel.css";
 
 import * as THREE from "three";
 
 import { SceneManager } from "./core/SceneManager";
 import { Room } from "./objects/Room";
-import { Chair } from "./objects/Chair";
+import { ObjectManager } from "./objects/ObjectManager";
+
+import { HierarchyPanel } from "./editor/HierarchyPanel";
+import { InspectorPanel } from "./editor/InspectorPanel";
+import type { SceneObject } from "./objects/SceneObject";
+import ambientLightIconUrl from "./assets/ambientLight.png";
+import directionalLightIconUrl from "./assets/directionalLight.png";
+import cameraIconUrl from "./assets/camera.png";
 
 // Initialize Scene
 const sceneManager = new SceneManager();
@@ -13,10 +21,6 @@ const scene = sceneManager.getScene();
 // Create Room
 const room = new Room();
 room.create(scene);
-
-// Create Chair
-const chair = new Chair();
-chair.create(scene);
 
 // Lighting
 const ambientLight = new THREE.HemisphereLight(0xffffff, 0x444444, 2.0);
@@ -31,3 +35,187 @@ directionalLight.castShadow = true;
 directionalLight.shadow.mapSize.set(2048, 2048);
 
 scene.add(directionalLight);
+
+const textureLoader = new THREE.TextureLoader();
+const createSceneIcon = (
+  iconUrl: string,
+  source: THREE.Object3D,
+  size = 0.65,
+): THREE.Sprite => {
+  const icon = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: textureLoader.load(iconUrl),
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+    }),
+  );
+  icon.position.copy(source.position);
+  icon.scale.set(size, size, 1);
+  icon.renderOrder = 1000;
+  scene.add(icon);
+  return icon;
+};
+
+const ambientLightIcon = createSceneIcon(ambientLightIconUrl, ambientLight);
+const directionalLightIcon = createSceneIcon(
+  directionalLightIconUrl,
+  directionalLight,
+);
+const cameraIcon = createSceneIcon(
+  cameraIconUrl,
+  sceneManager.getCamera(),
+  0.75,
+);
+
+// Object Manager
+const objectManager = new ObjectManager(scene);
+
+objectManager.registerObject(
+  ambientLight,
+  "hemisphereLight",
+  "light",
+  "Ambient Light",
+);
+
+objectManager.registerObject(
+  directionalLight,
+  "directionalLight",
+  "light",
+  "Directional Light",
+);
+
+objectManager.registerObject(
+  sceneManager.getCamera(),
+  "camera",
+  "camera",
+  "Camera",
+);
+
+// Create Objects
+const chair = objectManager.createObject("chair");
+chair.object.position.set(0, 0, 0);
+
+const sphere = objectManager.createObject("sphere");
+sphere.object.position.set(2, 0.75, 0);
+
+const cube = objectManager.createObject("cube");
+cube.object.position.set(-2, 0.5, 0);
+
+const hierarchyContainer = document.getElementById("hierarchy-panel");
+
+if (!hierarchyContainer) {
+  throw new Error("Hierarchy panel element not found.");
+}
+
+let selectedObject: SceneObject | null = null;
+
+let movingObject: SceneObject | null = null;
+
+const inspectorContainer = document.getElementById("inspector-panel");
+
+if (!inspectorContainer) {
+  throw new Error("Inspector panel element not found.");
+}
+
+const inspectorPanel = new InspectorPanel(
+  inspectorContainer,
+  (object, name) => {
+    const renamed = objectManager.renameObject(object.id, name);
+
+    if (renamed) {
+      hierarchyPanel.refresh();
+    }
+
+    return renamed;
+  },
+);
+
+const hierarchyPanel = new HierarchyPanel(
+  hierarchyContainer,
+  objectManager,
+  (object) => {
+    selectedObject = object;
+    inspectorPanel.select(object);
+
+    console.log("Selected Object:", selectedObject);
+  },
+  (object) => {
+    movingObject = object;
+    sceneManager.setControlsEnabled(false);
+  },
+  () => {
+    movingObject = null;
+    sceneManager.setControlsEnabled(true);
+  },
+  () => {
+    inspectorPanel.open();
+  },
+);
+
+const raycaster = new THREE.Raycaster();
+const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const groundPoint = new THREE.Vector3();
+const canvas = sceneManager.getRenderer().domElement;
+
+const getGroundPoint = (event: MouseEvent): THREE.Vector3 | null => {
+  const rect = canvas.getBoundingClientRect();
+  const pointer = new THREE.Vector2(
+    ((event.clientX - rect.left) / rect.width) * 2 - 1,
+    -((event.clientY - rect.top) / rect.height) * 2 + 1,
+  );
+
+  raycaster.setFromCamera(pointer, sceneManager.getCamera());
+
+  return raycaster.ray.intersectPlane(groundPlane, groundPoint)
+    ? groundPoint.clone()
+    : null;
+};
+
+const getGroundOffset = (object: SceneObject): number => {
+  switch (object.type) {
+    case "chair":
+      return 0;
+    case "cube":
+      return 0.5;
+    case "sphere":
+      return 0.75;
+    default:
+      return 0;
+  }
+};
+
+canvas.addEventListener("pointermove", (event) => {
+  if (!movingObject) return;
+
+  const point = getGroundPoint(event);
+  if (!point) return;
+
+  movingObject.object.position.x = point.x;
+  movingObject.object.position.z = point.z;
+  movingObject.object.position.y = getGroundOffset(movingObject);
+});
+
+canvas.addEventListener("click", (event) => {
+  if (!movingObject) return;
+
+  const point = getGroundPoint(event);
+  if (point) {
+    movingObject.object.position.x = point.x;
+    movingObject.object.position.z = point.z;
+  }
+
+  hierarchyPanel.finishMove(movingObject);
+});
+
+const syncSceneIcons = (): void => {
+  ambientLightIcon.position.copy(ambientLight.position);
+  directionalLightIcon.position.copy(directionalLight.position);
+  cameraIcon.position.copy(sceneManager.getCamera().position);
+};
+
+syncSceneIcons();
+sceneManager.setBeforeRender(syncSceneIcons);
+
+// Debug
+console.log(objectManager.getObjects());

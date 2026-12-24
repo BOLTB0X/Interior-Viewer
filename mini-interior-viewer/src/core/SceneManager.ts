@@ -6,6 +6,7 @@ export class SceneManager {
   private camera: THREE.PerspectiveCamera;
   private renderer: THREE.WebGLRenderer;
   private controls: OrbitControls;
+  private beforeRender?: () => void;
 
   constructor() {
     // 1. Scene
@@ -37,7 +38,13 @@ export class SceneManager {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
 
-    document.body.appendChild(this.renderer.domElement);
+    const app = document.getElementById("app");
+
+    if (!app) {
+      throw new Error("App element not found.");
+    }
+
+    app.appendChild(this.renderer.domElement);
 
     // 4. Orbit Controls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -59,13 +66,30 @@ export class SceneManager {
 
   public getScene(): THREE.Scene {
     return this.scene;
+  } // getScene
+
+  public getCamera(): THREE.PerspectiveCamera {
+    return this.camera;
+  } // getCamera
+
+  public getRenderer(): THREE.WebGLRenderer {
+    return this.renderer;
+  } // getRenderer
+
+  public setControlsEnabled(enabled: boolean): void {
+    this.controls.enabled = enabled;
+  } // setControlsEnabled
+
+  public setBeforeRender(callback: () => void): void {
+    this.beforeRender = callback;
   }
 
   private animate = (): void => {
     requestAnimationFrame(this.animate);
 
     this.controls.update();
+    this.beforeRender?.();
 
     this.renderer.render(this.scene, this.camera);
-  };
+  }; // animate
 }

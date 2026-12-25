@@ -249,26 +249,11 @@ export class InspectorPanel {
             activeMaterial.material instanceof THREE.MeshStandardMaterial
               ? activeMaterial.material
               : null;
-          const activeShader =
-            activeMaterial.material instanceof THREE.ShaderMaterial
-              ? activeMaterial.material
-              : null;
           const activeBaseColor = activeStandard
             ? `#${activeStandard.color.getHexString()}`
-            : activeShader
-              ? `#${new THREE.Color(
-                  activeShader.uniforms.uBaseColor.value.x,
-                  activeShader.uniforms.uBaseColor.value.y,
-                  activeShader.uniforms.uBaseColor.value.z,
-                ).getHexString()}`
-              : "#ffffff";
-          const activeMetallic = activeStandard
-            ? activeStandard.metalness
-            : (activeShader?.uniforms.uMetallic.value as number) ?? 0;
-          const activeRoughness = activeStandard
-            ? activeStandard.roughness
-            : 1 -
-              ((activeShader?.uniforms.uSmoothness.value as number) ?? 0.5);
+            : "#ffffff";
+          const activeMetallic = activeStandard?.metalness ?? 0;
+          const activeRoughness = activeStandard?.roughness ?? 0.5;
           const live = {
             baseTexture: activeMaterial.savedSettings.texturePath,
             color: activeBaseColor,
@@ -282,12 +267,8 @@ export class InspectorPanel {
             normalScale: activeMaterial.savedSettings.normalScale,
             aoIntensity: activeMaterial.savedSettings.aoIntensity,
             displacementScale: activeMaterial.savedSettings.displacementScale,
-            tileX: activeStandard?.map?.repeat.x ??
-              (activeShader?.uniforms.uBaseMap_ST.value as THREE.Vector4)?.x ??
-              1,
-            tileY: activeStandard?.map?.repeat.y ??
-              (activeShader?.uniforms.uBaseMap_ST.value as THREE.Vector4)?.y ??
-              1,
+            tileX: activeStandard?.map?.repeat.x ?? 1,
+            tileY: activeStandard?.map?.repeat.y ?? 1,
           };
           const liveFolder = this.gui.addFolder(
             this.materialManager.isDefaultMaterial(activeMaterial.id)

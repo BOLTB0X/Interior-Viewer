@@ -95,16 +95,6 @@ objectManager.registerObject(
   "Camera",
 );
 
-// Create Objects
-const chair = objectManager.createObject("chair");
-chair.object.position.set(0, 0, 0);
-
-const sphere = objectManager.createObject("sphere");
-sphere.object.position.set(2, 0.75, 0);
-
-const cube = objectManager.createObject("cube");
-cube.object.position.set(-2, 0.5, 0);
-
 const hierarchyContainer = document.getElementById("hierarchy-panel");
 
 if (!hierarchyContainer) {
@@ -135,8 +125,9 @@ const inspectorPanel = new InspectorPanel(
   materialManager,
 );
 
-const materialInspectorContainer =
-  document.getElementById("material-inspector-panel");
+const materialInspectorContainer = document.getElementById(
+  "material-inspector-panel",
+);
 
 if (!materialInspectorContainer) {
   throw new Error("Material inspector panel element not found.");

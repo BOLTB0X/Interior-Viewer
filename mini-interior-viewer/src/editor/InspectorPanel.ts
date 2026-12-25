@@ -1,0 +1,364 @@
+import GUI from "lil-gui";
+import * as THREE from "three";
+
+import type { SceneObject } from "../objects/SceneObject";
+
+export class InspectorPanel {
+  private container: HTMLElement;
+  private gui: GUI | null = null;
+  private sceneObject: SceneObject | null = null;
+  private isVisible = false;
+  private onRename?: (sceneObject: SceneObject, name: string) => boolean;
+
+  private closeButton: HTMLButtonElement;
+
+  constructor(
+    container: HTMLElement,
+    onRename?: (sceneObject: SceneObject, name: string) => boolean,
+  ) {
+    this.container = container;
+    this.onRename = onRename;
+
+    this.closeButton = document.createElement("button");
+    this.closeButton.className = "inspector-close";
+    this.closeButton.textContent = "×";
+    this.closeButton.setAttribute("aria-label", "Close Inspector");
+
+    this.closeButton.addEventListener("click", () => {
+      this.close();
+    });
+
+    this.container.appendChild(this.closeButton);
+  }
+
+  // 편집 대상만 변경
+  public select(sceneObject: SceneObject | null): void {
+    this.sceneObject = sceneObject;
+
+    if (!sceneObject) {
+      this.close();
+      return;
+    }
+
+    if (this.isVisible) {
+      this.render();
+    }
+  }
+
+  // Inspector 열기
+  public open(): void {
+    if (!this.sceneObject) return;
+
+    this.isVisible = true;
+    this.render();
+  }
+
+  // Inspector 닫기
+  public close(): void {
+    this.isVisible = false;
+
+    this.gui?.destroy();
+    this.gui = null;
+
+    this.container.classList.remove("is-visible");
+  }
+
+  public render(): void {
+    this.gui?.destroy();
+    this.gui = null;
+
+    if (!this.sceneObject || !this.isVisible) {
+      this.container.classList.remove("is-visible");
+      return;
+    }
+
+    const object = this.sceneObject.object;
+
+    const firstMaterial = this.getMaterials()[0];
+    const color =
+      firstMaterial instanceof THREE.MeshStandardMaterial
+        ? `#${firstMaterial.color.getHexString()}`
+        : "#ffffff";
+
+    const position = {
+      x: object.position.x,
+      y: object.position.y,
+      z: object.position.z,
+    };
+
+    const rotation = {
+      x: THREE.MathUtils.radToDeg(object.rotation.x),
+      y: THREE.MathUtils.radToDeg(object.rotation.y),
+      z: THREE.MathUtils.radToDeg(object.rotation.z),
+    };
+
+    const scale = {
+      x: object.scale.x,
+      y: object.scale.y,
+      z: object.scale.z,
+    };
+
+    const appearance = { color };
+
+    this.gui = new GUI({
+      container: this.container,
+      title: `${this.sceneObject.type} - ${this.sceneObject.name}`,
+    });
+
+    this.gui.domElement.classList.add("scene-inspector-gui");
+    this.container.classList.add("is-visible");
+
+    const nameState = { name: this.sceneObject.name };
+    const nameController = this.gui
+      .add(nameState, "name")
+      .name("Name")
+      .onFinishChange((newName: string) => {
+        const trimmedName = newName.trim();
+
+        if (
+          trimmedName.length > 0 &&
+          this.onRename?.(this.sceneObject!, trimmedName)
+        ) {
+          nameState.name = trimmedName;
+          nameController.updateDisplay();
+          this.gui?.title(
+            `${this.sceneObject!.type} - ${trimmedName}`,
+          );
+        } else {
+          nameState.name = this.sceneObject!.name;
+          nameController.updateDisplay();
+        }
+      });
+
+    const positionFolder = this.gui.addFolder("Position");
+
+    positionFolder
+      .add(position, "x", -100, 100, 0.01)
+      .name("X")
+      .onChange((value: number) => {
+        object.position.x = value;
+      });
+
+    positionFolder
+      .add(position, "y", -100, 100, 0.01)
+      .name("Y")
+      .onChange((value: number) => {
+        object.position.y = value;
+      });
+
+    positionFolder
+      .add(position, "z", -100, 100, 0.01)
+      .name("Z")
+      .onChange((value: number) => {
+        object.position.z = value;
+      });
+
+    const rotationFolder = this.gui.addFolder("Rotation");
+
+    rotationFolder
+      .add(rotation, "x", -360, 360, 0.1)
+      .name("X (degrees)")
+      .onChange((value: number) => {
+        object.rotation.x = THREE.MathUtils.degToRad(value);
+      });
+
+    rotationFolder
+      .add(rotation, "y", -360, 360, 0.1)
+      .name("Y (degrees)")
+      .onChange((value: number) => {
+        object.rotation.y = THREE.MathUtils.degToRad(value);
+      });
+
+    rotationFolder
+      .add(rotation, "z", -360, 360, 0.1)
+      .name("Z (degrees)")
+      .onChange((value: number) => {
+        object.rotation.z = THREE.MathUtils.degToRad(value);
+      });
+
+    if (this.sceneObject.category === "object") {
+      const scaleFolder = this.gui.addFolder("Scale");
+
+      scaleFolder
+        .add(scale, "x", 0.01, 100, 0.01)
+        .name("X")
+        .onChange((value: number) => {
+          object.scale.x = value;
+        });
+
+      scaleFolder
+        .add(scale, "y", 0.01, 100, 0.01)
+        .name("Y")
+        .onChange((value: number) => {
+          object.scale.y = value;
+        });
+
+      scaleFolder
+        .add(scale, "z", 0.01, 100, 0.01)
+        .name("Z")
+        .onChange((value: number) => {
+          object.scale.z = value;
+        });
+    }
+
+    const materials = this.getMaterials();
+    if (materials.length > 0) {
+      this.gui
+        .addColor(appearance, "color")
+        .name("Color")
+        .onChange((value: string) => {
+          for (const material of materials) {
+            if (material instanceof THREE.MeshStandardMaterial) {
+              material.color.set(value);
+            }
+          }
+        });
+    }
+
+    if (
+      object instanceof THREE.DirectionalLight ||
+      object instanceof THREE.PointLight ||
+      object instanceof THREE.SpotLight
+    ) {
+      const lightState = {
+        color: `#${object.color.getHexString()}`,
+        intensity: object.intensity,
+      };
+
+      this.gui
+        .addColor(lightState, "color")
+        .name("Light Color")
+        .onChange((value: string) => {
+          object.color.set(value);
+        });
+      this.gui
+        .add(lightState, "intensity", 0)
+        .name("Intensity")
+        .onChange((value: number) => {
+          object.intensity = value;
+        });
+    }
+
+    if (object instanceof THREE.HemisphereLight) {
+      const lightState = {
+        skyColor: `#${object.color.getHexString()}`,
+        groundColor: `#${object.groundColor.getHexString()}`,
+        intensity: object.intensity,
+      };
+
+      this.gui
+        .addColor(lightState, "skyColor")
+        .name("Sky Color")
+        .onChange((value: string) => {
+          object.color.set(value);
+        });
+      this.gui
+        .addColor(lightState, "groundColor")
+        .name("Ground Color")
+        .onChange((value: string) => {
+          object.groundColor.set(value);
+        });
+      this.gui
+        .add(lightState, "intensity", 0)
+        .name("Intensity")
+        .onChange((value: number) => {
+          object.intensity = value;
+        });
+    }
+
+    if (object instanceof THREE.PerspectiveCamera) {
+      const cameraState = { fov: object.fov, near: object.near, far: object.far };
+
+      this.gui
+        .add(cameraState, "fov", 1, 179)
+        .name("Field of View")
+        .onChange((value: number) => {
+          object.fov = value;
+          object.updateProjectionMatrix();
+        });
+      this.gui
+        .add(cameraState, "near", 0.01)
+        .name("Near")
+        .onChange((value: number) => {
+          object.near = value;
+          object.updateProjectionMatrix();
+        });
+      this.gui
+        .add(cameraState, "far", 0.1)
+        .name("Far")
+        .onChange((value: number) => {
+          object.far = value;
+          object.updateProjectionMatrix();
+        });
+    }
+
+    this.gui
+      .add(
+        {
+          reset: () => {
+            this.resetSelectedObject();
+          },
+        },
+        "reset",
+      )
+      .name("Reset");
+  }
+
+  private resetSelectedObject(): void {
+    if (!this.sceneObject) return;
+
+    const object = this.sceneObject.object;
+
+    if (this.sceneObject.category === "object") {
+      object.position.set(0, 0, 0);
+      object.rotation.set(0, 0, 0);
+      object.scale.set(1, 1, 1);
+    }
+
+    if (object instanceof THREE.PerspectiveCamera) {
+      object.position.set(5, 4, 6);
+      object.rotation.set(0, 0, 0);
+      object.fov = 60;
+      object.near = 0.1;
+      object.far = 1000;
+      object.updateProjectionMatrix();
+    }
+
+    if (object instanceof THREE.DirectionalLight) {
+      object.position.set(3, 7, 4);
+      object.rotation.set(0, 0, 0);
+      object.color.set(0xffffff);
+      object.intensity = 3;
+    }
+
+    if (object instanceof THREE.HemisphereLight) {
+      object.position.set(0, 0, 0);
+      object.rotation.set(0, 0, 0);
+      object.color.set(0xffffff);
+      object.groundColor.set(0x444444);
+      object.intensity = 2;
+    }
+
+    this.render();
+  }
+
+  private getMaterials(): THREE.Material[] {
+    const materials: THREE.Material[] = [];
+
+    this.sceneObject?.object.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+
+      const childMaterials = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+
+      for (const material of childMaterials) {
+        if (!materials.includes(material)) {
+          materials.push(material);
+        }
+      }
+    });
+
+    return materials;
+  }
+}

@@ -237,7 +237,10 @@ const syncSceneIcons = (): void => {
 };
 
 syncSceneIcons();
-sceneManager.setBeforeRender(syncSceneIcons);
+sceneManager.setBeforeRender(() => {
+  syncSceneIcons();
+  materialManager.updateShaderGlobals(sceneManager.getCamera());
+});
 
 // Debug
 console.log(objectManager.getObjects());

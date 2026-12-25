@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import texturedLitFragmentSource from "../shaders/TexturedLit.frag.glsl?raw";
+import texturedLitVertexSource from "../shaders/TexturedLit.vert.glsl?raw";
 
 export type MaterialShader = "Standard" | "Lit";
 
@@ -12,7 +14,7 @@ export interface SceneMaterial {
   id: string;
   name: string;
   shader: MaterialShader;
-  material: THREE.MeshStandardMaterial;
+  material: THREE.MeshStandardMaterial | THREE.ShaderMaterial;
   texturePath: string | null;
   textureAssetName: string | null;
 
@@ -54,9 +56,58 @@ export class MaterialManager {
   private materials = new Map<string, SceneMaterial>();
   private textureLoader = new THREE.TextureLoader();
   private defaultMaterialId: string;
+  private fallbackTexture: THREE.DataTexture | null = null;
 
   constructor() {
     this.defaultMaterialId = this.createMaterial("Default").id;
+    this.createLitPresets();
+  }
+
+  private createLitPresets(): void {
+    const presets = [
+      { name: "Wood Lit", folder: "WoodFloor051" },
+      { name: "Bricks Lit", folder: "Bricks050" },
+      { name: "Metal Lit", folder: "Metal049A" },
+      { name: "Grass Lit", folder: "Grass004" },
+    ];
+
+    for (const preset of presets) {
+      const assets = this.getAssets().filter((asset) =>
+        asset.path.includes(preset.folder),
+      );
+      const find = (kind: string): string | null =>
+        assets.find((asset) => asset.name.includes(kind))?.path ?? null;
+      const sceneMaterial = this.createMaterial(preset.name, "Lit");
+      const base = find("_Color");
+      const metallic = find("_Metalness");
+      const roughness = find("_Roughness");
+      const normal = find("_NormalGL");
+      const ao = find("_AmbientOcclusion");
+      const height = find("_Displacement");
+      const settings: MaterialSettings = {
+        ...sceneMaterial.savedSettings,
+        name: preset.name,
+        shader: "Lit",
+        texturePath: base,
+        textureAssetName: assets.find((asset) => asset.path === base)?.name ?? null,
+        metallicMapPath: metallic,
+        metallicMapAssetName:
+          assets.find((asset) => asset.path === metallic)?.name ?? null,
+        roughnessMapPath: roughness,
+        roughnessMapAssetName:
+          assets.find((asset) => asset.path === roughness)?.name ?? null,
+        normalMapPath: normal,
+        normalMapAssetName:
+          assets.find((asset) => asset.path === normal)?.name ?? null,
+        aoMapPath: ao,
+        aoMapAssetName:
+          assets.find((asset) => asset.path === ao)?.name ?? null,
+        displacementMapPath: height,
+        displacementMapAssetName:
+          assets.find((asset) => asset.path === height)?.name ?? null,
+      };
+      this.saveSettings(sceneMaterial.id, settings);
+    }
   }
 
   public getAssets(): MaterialAsset[] {
@@ -84,6 +135,33 @@ export class MaterialManager {
       displacement: /(Displacement|Height)/i,
     };
     return this.getAssets().filter((asset) => patterns[kind].test(asset.name));
+  }
+
+  public updateShaderGlobals(camera: THREE.Camera): void {
+    for (const sceneMaterial of this.materials.values()) {
+      if (!(sceneMaterial.material instanceof THREE.ShaderMaterial)) continue;
+      sceneMaterial.material.uniforms.uCameraPos.value.copy(camera.position);
+    }
+  }
+
+  private getFallbackTexture(): THREE.DataTexture {
+    if (!this.fallbackTexture) {
+      this.fallbackTexture = new THREE.DataTexture(
+        new Uint8Array([255, 255, 255, 255]),
+        1,
+        1,
+        THREE.RGBAFormat,
+      );
+      this.fallbackTexture.needsUpdate = true;
+    }
+    return this.fallbackTexture;
+  }
+
+  private loadTexture(asset: MaterialAsset): THREE.Texture {
+    const texture = this.textureLoader.load(asset.url);
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.wrapT = THREE.RepeatWrapping;
+    return texture;
   }
 
   public getMaterials(): SceneMaterial[] {
@@ -139,12 +217,15 @@ export class MaterialManager {
   ): SceneMaterial {
     const id = crypto.randomUUID();
 
-    const material = new THREE.MeshStandardMaterial({
-      name,
-      color: 0xffffff,
-      roughness: 0.5,
-      metalness: 0,
-    });
+    const material =
+      shader === "Lit"
+        ? this.createTexturedLitMaterial(name)
+        : new THREE.MeshStandardMaterial({
+            name,
+            color: 0xffffff,
+            roughness: 0.5,
+            metalness: 0,
+          });
 
     const sceneMaterial: SceneMaterial = {
       id,
@@ -184,6 +265,57 @@ export class MaterialManager {
     return sceneMaterial;
   } // createMaterial
 
+  private createTexturedLitMaterial(name: string): THREE.ShaderMaterial {
+    const fallback = this.createFallbackTexture([255, 255, 255, 255]);
+    const neutralNormal = this.createFallbackTexture([128, 128, 255, 255]);
+    const black = this.createFallbackTexture([0, 0, 0, 255]);
+
+    return new THREE.ShaderMaterial({
+      name,
+      vertexShader: texturedLitVertexSource,
+      fragmentShader: texturedLitFragmentSource,
+      uniforms: {
+        uCameraPos: { value: new THREE.Vector3() },
+        uBaseMap: { value: fallback },
+        uBaseMap_ST: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uNormalMap: { value: neutralNormal },
+        uNormalMap_ST: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uNormalScale: { value: 1 },
+        uHeightMap: { value: fallback },
+        uHeightMap_ST: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uParallaxStrength: { value: 0 },
+        uMetallicMap: { value: black },
+        uMetallicMap_ST: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uMetallic: { value: 0 },
+        uRoughnessMap: { value: fallback },
+        uRoughnessMap_ST: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uSmoothness: { value: 0.5 },
+        uOcclusionMap: { value: fallback },
+        uOcclusionMap_ST: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uOcclusionStrength: { value: 1 },
+        uEmissionMap: { value: fallback },
+        uEmissionMap_ST: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uEmissionColor: { value: new THREE.Vector3(0, 0, 0) },
+        uBaseColor: { value: new THREE.Vector4(1, 1, 1, 1) },
+        uCutoff: { value: 0.5 },
+        uLightDirWS: { value: new THREE.Vector3(0.3, 1, 0.4).normalize() },
+        uLightColor: { value: new THREE.Vector3(1, 1, 1) },
+        uDirShadowAttenuation: { value: 1 },
+      },
+    });
+  }
+
+  private createFallbackTexture(rgba: number[]): THREE.DataTexture {
+    const texture = new THREE.DataTexture(
+      new Uint8Array(rgba),
+      1,
+      1,
+      THREE.RGBAFormat,
+    );
+    texture.needsUpdate = true;
+    return texture;
+  }
+
   public renameMaterial(id: string, name: string): boolean {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial || name.trim().length === 0) return false;
@@ -198,6 +330,13 @@ export class MaterialManager {
 
     sceneMaterial.texturePath = asset?.path ?? null;
     sceneMaterial.textureAssetName = asset?.name ?? null;
+
+    if (sceneMaterial.material instanceof THREE.ShaderMaterial) {
+      const texture = asset ? this.loadTexture(asset) : null;
+      sceneMaterial.material.uniforms.uBaseMap.value = texture ?? this.getFallbackTexture();
+      sceneMaterial.material.needsUpdate = true;
+      return;
+    }
 
     if (!asset) {
       sceneMaterial.material.map = null;
@@ -215,7 +354,22 @@ export class MaterialManager {
 
   public setTextureTiling(id: string, repeatX: number, repeatY: number): void {
     const sceneMaterial = this.materials.get(id);
-    sceneMaterial?.material.map?.repeat.set(repeatX, repeatY);
+    if (!sceneMaterial) return;
+    if (sceneMaterial.material instanceof THREE.ShaderMaterial) {
+      for (const key of [
+        "uBaseMap_ST",
+        "uNormalMap_ST",
+        "uHeightMap_ST",
+        "uMetallicMap_ST",
+        "uRoughnessMap_ST",
+        "uOcclusionMap_ST",
+      ]) {
+        const st = sceneMaterial.material.uniforms[key]?.value;
+        if (st instanceof THREE.Vector4) st.set(repeatX, repeatY, 0, 0);
+      }
+      return;
+    }
+    sceneMaterial.material.map?.repeat.set(repeatX, repeatY);
   } // setTextureTiling
 
   public assignToObject(id: string, object: THREE.Object3D): void {
@@ -322,8 +476,32 @@ export class MaterialManager {
     sceneMaterial.shader = settings.shader;
 
     const material = sceneMaterial.material;
-
     material.name = settings.name;
+
+    if (material instanceof THREE.ShaderMaterial) {
+      const color = new THREE.Color(settings.color);
+      const uniforms = material.uniforms;
+      uniforms.uBaseColor.value.set(color.r, color.g, color.b, 1);
+      uniforms.uMetallic.value = settings.metalness;
+      uniforms.uSmoothness.value = 1 - settings.roughness;
+      uniforms.uNormalScale.value = settings.normalScale;
+      uniforms.uOcclusionStrength.value = settings.aoIntensity;
+      uniforms.uParallaxStrength.value = settings.displacementScale;
+      this.applyMap(sceneMaterial, "base", settings.texturePath);
+      this.applyMap(sceneMaterial, "metallic", settings.metallicMapPath);
+      this.applyMap(sceneMaterial, "roughness", settings.roughnessMapPath);
+      this.applyMap(sceneMaterial, "normal", settings.normalMapPath);
+      this.applyMap(sceneMaterial, "ao", settings.aoMapPath);
+      this.applyMap(sceneMaterial, "displacement", settings.displacementMapPath);
+      this.setTextureTiling(
+        sceneMaterial.id,
+        settings.tileX,
+        settings.tileY,
+      );
+      material.needsUpdate = true;
+      return;
+    }
+
     material.color.set(settings.color);
     material.metalness = settings.metalness;
     material.roughness = settings.roughness;
@@ -359,6 +537,21 @@ export class MaterialManager {
     const asset = path
       ? this.getAssets().find((item) => item.path === path)
       : null;
+
+    if (material instanceof THREE.ShaderMaterial) {
+      const mapUniform: Record<typeof kind, string> = {
+        base: "uBaseMap",
+        metallic: "uMetallicMap",
+        roughness: "uRoughnessMap",
+        normal: "uNormalMap",
+        ao: "uOcclusionMap",
+        displacement: "uHeightMap",
+      };
+      material.uniforms[mapUniform[kind]].value =
+        asset ? this.loadTexture(asset) : this.getFallbackTexture();
+      material.needsUpdate = true;
+      return;
+    }
 
     if (!asset) {
       if (kind === "base") material.map = null;

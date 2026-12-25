@@ -4,6 +4,7 @@ import { Chair } from "./Chair";
 import { Cube } from "./Cube";
 import { Desk } from "./Desk";
 import { Sphere } from "./Sphere";
+import type { MaterialManager } from "../materials/MaterialManager";
 
 import type {
   SceneObject,
@@ -15,10 +16,16 @@ import type {
 export class ObjectManager {
   private scene: THREE.Scene;
   private objects: Map<string, SceneObject> = new Map();
+  private materialManager: MaterialManager | null;
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, materialManager?: MaterialManager) {
     this.scene = scene;
+    this.materialManager = materialManager ?? null;
   }
+
+  public setMaterialManager(materialManager: MaterialManager): void {
+    this.materialManager = materialManager;
+  } // setMaterialManager
 
   public createObject(type: ObjectType): SceneObject {
     const id = crypto.randomUUID();
@@ -41,10 +48,12 @@ export class ObjectManager {
       case "desk":
         object = new Desk().create();
         break;
-    }
+    } // createObject
 
     const name = `${type}_${this.objects.size + 1}`;
     object.name = name;
+
+    this.materialManager?.initObjectDefault(type, object);
 
     const sceneObject: SceneObject = {
       id,
@@ -112,9 +121,13 @@ export class ObjectManager {
 
     object.name = name;
 
+    if (category === "object") {
+      this.materialManager?.initObjectDefault(type, object);
+    }
+
     this.objects.set(sceneObject.id, sceneObject);
 
-    // Scene에 이미 등록된 객체라면 중복 추가하지 않아도 됨.
+    // Scene에 이미 등록된 객체라면 중복 추가하지 않아도 됌
     if (object.parent !== this.scene) {
       this.scene.add(object);
     }

@@ -126,9 +126,7 @@ export class InspectorPanel {
         ) {
           nameState.name = trimmedName;
           nameController.updateDisplay();
-          this.gui?.title(
-            `${this.sceneObject!.type} - ${trimmedName}`,
-          );
+          this.gui?.title(`${this.sceneObject!.type} - ${trimmedName}`);
         } else {
           nameState.name = this.sceneObject!.name;
           nameController.updateDisplay();
@@ -219,9 +217,7 @@ export class InspectorPanel {
           }
         });
         const assignedThreeMaterial =
-          assignedMesh !== null
-            ? (assignedMesh as THREE.Mesh).material
-            : null;
+          assignedMesh !== null ? (assignedMesh as THREE.Mesh).material : null;
         const assignedMaterial =
           assignedThreeMaterial instanceof THREE.Material
             ? this.materialManager.getMaterialByThreeMaterial(
@@ -230,7 +226,12 @@ export class InspectorPanel {
             : undefined;
         const activeMaterial =
           assignedMaterial ??
-          this.materialManager.initializeDefaultFromObject(object);
+          (this.sceneObject.category === "object"
+            ? (this.materialManager.initObjectDefault(
+                this.sceneObject.type,
+                object,
+              ) ?? this.materialManager.getDefaultMaterial())
+            : this.materialManager.initDefaultFromObject(object));
 
         this.gui
           .add(
@@ -277,7 +278,13 @@ export class InspectorPanel {
           );
           liveFolder.open();
           const toOptions = (
-            kind: "base" | "metallic" | "roughness" | "normal" | "ao" | "displacement",
+            kind:
+              | "base"
+              | "metallic"
+              | "roughness"
+              | "normal"
+              | "ao"
+              | "displacement",
           ): Record<string, string | null> => {
             const options: Record<string, string | null> = { None: null };
             for (const asset of this.materialManager!.getAssetsByKind(kind)) {
@@ -298,9 +305,9 @@ export class InspectorPanel {
             live,
             textureOptions,
             (next) => {
-              const asset = this.materialManager?.getAssets().find(
-                (item) => item.path === next.baseTexture,
-              );
+              const asset = this.materialManager
+                ?.getAssets()
+                .find((item) => item.path === next.baseTexture);
               this.materialManager?.updateLive(activeMaterial.id, {
                 color: next.color,
                 metalness: next.metallic,
@@ -309,39 +316,39 @@ export class InspectorPanel {
                 textureAssetName: asset?.name ?? null,
                 metallicMapPath: next.metallicMap,
                 metallicMapAssetName:
-                  this.materialManager?.getAssets().find(
-                    (item) => item.path === next.metallicMap,
-                  )?.name ?? null,
+                  this.materialManager
+                    ?.getAssets()
+                    .find((item) => item.path === next.metallicMap)?.name ??
+                  null,
                 roughnessMapPath: next.roughnessMap,
                 roughnessMapAssetName:
-                  this.materialManager?.getAssets().find(
-                    (item) => item.path === next.roughnessMap,
-                  )?.name ?? null,
+                  this.materialManager
+                    ?.getAssets()
+                    .find((item) => item.path === next.roughnessMap)?.name ??
+                  null,
                 normalMapPath: next.normalMap,
                 normalMapAssetName:
-                  this.materialManager?.getAssets().find(
-                    (item) => item.path === next.normalMap,
-                  )?.name ?? null,
+                  this.materialManager
+                    ?.getAssets()
+                    .find((item) => item.path === next.normalMap)?.name ?? null,
                 aoMapPath: next.aoMap,
                 aoMapAssetName:
-                  this.materialManager?.getAssets().find(
-                    (item) => item.path === next.aoMap,
-                  )?.name ?? null,
+                  this.materialManager
+                    ?.getAssets()
+                    .find((item) => item.path === next.aoMap)?.name ?? null,
                 displacementMapPath: next.displacementMap,
                 displacementMapAssetName:
-                  this.materialManager?.getAssets().find(
-                    (item) => item.path === next.displacementMap,
-                  )?.name ?? null,
+                  this.materialManager
+                    ?.getAssets()
+                    .find((item) => item.path === next.displacementMap)?.name ??
+                  null,
                 normalScale: next.normalScale,
                 aoIntensity: next.aoIntensity,
                 displacementScale: next.displacementScale,
                 tileX: next.tileX,
                 tileY: next.tileY,
               });
-              this.materialManager?.assignToObject(
-                activeMaterial.id,
-                object,
-              );
+              this.materialManager?.assignToObject(activeMaterial.id, object);
             },
           );
         }
@@ -417,7 +424,11 @@ export class InspectorPanel {
     }
 
     if (object instanceof THREE.PerspectiveCamera) {
-      const cameraState = { fov: object.fov, near: object.near, far: object.far };
+      const cameraState = {
+        fov: object.fov,
+        near: object.near,
+        far: object.far,
+      };
 
       this.gui
         .add(cameraState, "fov", 1, 179)

@@ -10,6 +10,8 @@ import { ObjectManager } from "./objects/ObjectManager";
 import { HierarchyPanel } from "./editor/HierarchyPanel";
 import { InspectorPanel } from "./editor/InspectorPanel";
 import type { SceneObject } from "./objects/SceneObject";
+import { MaterialManager } from "./materials/MaterialManager";
+import { MaterialInspector } from "./materials/MaterialInspector";
 import ambientLightIconUrl from "./assets/ambientLight.png";
 import directionalLightIconUrl from "./assets/directionalLight.png";
 import cameraIconUrl from "./assets/camera.png";
@@ -70,6 +72,7 @@ const cameraIcon = createSceneIcon(
 
 // Object Manager
 const objectManager = new ObjectManager(scene);
+const materialManager = new MaterialManager();
 
 objectManager.registerObject(
   ambientLight,
@@ -129,13 +132,28 @@ const inspectorPanel = new InspectorPanel(
 
     return renamed;
   },
+  materialManager,
+);
+
+const materialInspectorContainer =
+  document.getElementById("material-inspector-panel");
+
+if (!materialInspectorContainer) {
+  throw new Error("Material inspector panel element not found.");
+}
+
+const materialInspector = new MaterialInspector(
+  materialInspectorContainer,
+  materialManager,
 );
 
 const hierarchyPanel = new HierarchyPanel(
   hierarchyContainer,
   objectManager,
+  materialManager,
   (object) => {
     selectedObject = object;
+    materialInspector.close();
     inspectorPanel.select(object);
 
     console.log("Selected Object:", selectedObject);
@@ -150,6 +168,10 @@ const hierarchyPanel = new HierarchyPanel(
   },
   () => {
     inspectorPanel.open();
+  },
+  (material) => {
+    inspectorPanel.close();
+    materialInspector.open(material);
   },
 );
 

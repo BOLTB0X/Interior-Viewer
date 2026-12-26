@@ -4,12 +4,14 @@ import directionalLightIconUrl from "../assets/directionalLight.png";
 
 import { ObjectManager } from "../objects/ObjectManager";
 import type { ObjectType, SceneObject } from "../objects/SceneObject";
+import { MaterialManager, type SceneMaterial } from "../materials/MaterialManager";
 
-type CategoryKey = "objects" | "lights" | "cameras";
+type CategoryKey = "objects" | "lights" | "cameras" | "materials";
 
 export class HierarchyPanel {
   private container: HTMLElement;
   private objectManager: ObjectManager;
+  private materialManager: MaterialManager;
   private folderElements = new Map<string, HTMLElement>();
 
   private selectedId: string | null = null;
@@ -20,9 +22,11 @@ export class HierarchyPanel {
     "objects",
     "lights",
     "cameras",
+    "materials",
   ]);
 
   private onInspectorOpen?: (object: SceneObject) => void;
+  private onMaterialOpen?: (material: SceneMaterial) => void;
   private onSelect?: (object: SceneObject | null) => void;
   private onMoveStart?: (object: SceneObject) => void;
   private onMoveEnd?: (object: SceneObject) => void;
@@ -30,17 +34,21 @@ export class HierarchyPanel {
   constructor(
     container: HTMLElement,
     objectManager: ObjectManager,
+    materialManager: MaterialManager,
     onSelect?: (object: SceneObject | null) => void,
     onMoveStart?: (object: SceneObject) => void,
     onMoveEnd?: (object: SceneObject) => void,
     onInspectorOpen?: (object: SceneObject) => void,
+    onMaterialOpen?: (material: SceneMaterial) => void,
   ) {
     this.container = container;
     this.objectManager = objectManager;
+    this.materialManager = materialManager;
     this.onSelect = onSelect;
     this.onMoveStart = onMoveStart;
     this.onMoveEnd = onMoveEnd;
     this.onInspectorOpen = onInspectorOpen;
+    this.onMaterialOpen = onMaterialOpen;
 
     this.render();
   }
@@ -69,6 +77,7 @@ export class HierarchyPanel {
       this.addCategory(tree, "objects", "Objects");
       this.addCategory(tree, "lights", "Lights");
       this.addCategory(tree, "cameras", "Cameras");
+      this.addCategory(tree, "materials", "Materials");
     }
 
     this.container.appendChild(tree);
@@ -85,7 +94,11 @@ export class HierarchyPanel {
       "category",
       isOpen,
       1,
-      key === "objects" ? () => this.showCreateMenu(folder) : undefined,
+      key === "objects"
+        ? () => this.showCreateMenu(folder)
+        : key === "materials"
+          ? () => this.showMaterialCreateMenu(folder)
+          : undefined,
     );
     folder.addEventListener("click", () => {
       if (isOpen) this.openCategories.delete(key);
@@ -95,6 +108,13 @@ export class HierarchyPanel {
     tree.appendChild(folder);
 
     if (!isOpen) return;
+
+    if (key === "materials") {
+      for (const material of this.materialManager.getMaterials()) {
+        tree.appendChild(this.createMaterialRow(material));
+      }
+      return;
+    }
 
     const items = this.objectManager
       .getObjects()
@@ -173,6 +193,71 @@ export class HierarchyPanel {
     }
 
     folder.appendChild(menu);
+  }
+
+  private showMaterialCreateMenu(folder: HTMLElement): void {
+    folder.querySelector(".unity-create-menu")?.remove();
+
+    const menu = document.createElement("div");
+    menu.className = "unity-create-menu";
+
+    for (const shader of ["Standard", "Lit"] as const) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.textContent =
+        shader === "Lit" ? "Lit (Standard preview)" : "Standard";
+      item.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const count = this.materialManager.getMaterials().length + 1;
+        const material = this.materialManager.createMaterial(
+          `${shader} Material ${count}`,
+          shader,
+        );
+        this.render();
+        this.onMaterialOpen?.(material);
+      });
+      menu.appendChild(item);
+    }
+
+    folder.appendChild(menu);
+  }
+
+  private createMaterialRow(sceneMaterial: SceneMaterial): HTMLElement {
+    const row = document.createElement("div");
+    row.className = "unity-item-row unity-material-row";
+    row.style.paddingLeft = "58px";
+
+    const icon = document.createElement("span");
+    icon.className = "unity-object-icon";
+    icon.textContent = "●";
+
+    const name = document.createElement("span");
+    name.className = "unity-item-name";
+    name.textContent = sceneMaterial.name;
+
+    row.append(icon, name);
+
+    if (!this.materialManager.isDefaultMaterial(sceneMaterial.id)) {
+      const remove = document.createElement("button");
+      remove.className = "unity-row-action unity-delete";
+      remove.textContent = "×";
+      remove.title = "Delete Material";
+      remove.style.display = "block";
+      remove.addEventListener("click", (event) => {
+        event.stopPropagation();
+        this.materialManager.deleteMaterial(
+          sceneMaterial.id,
+          this.objectManager.getObjects().map((item) => item.object),
+        );
+        this.render();
+      });
+      row.append(remove);
+    }
+
+    row.addEventListener("click", () => {
+      this.onMaterialOpen?.(sceneMaterial);
+    });
+    return row;
   }
 
   private createAndMove(type: ObjectType): void {

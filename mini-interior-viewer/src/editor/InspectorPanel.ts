@@ -2,6 +2,8 @@ import GUI from "lil-gui";
 import * as THREE from "three";
 
 import type { SceneObject } from "../objects/SceneObject";
+import { MaterialManager } from "../materials/MaterialManager";
+import { addMaterialPropertyControls } from "../materials/MaterialControls";
 
 export class InspectorPanel {
   private container: HTMLElement;
@@ -9,15 +11,18 @@ export class InspectorPanel {
   private sceneObject: SceneObject | null = null;
   private isVisible = false;
   private onRename?: (sceneObject: SceneObject, name: string) => boolean;
+  private materialManager: MaterialManager | null;
 
   private closeButton: HTMLButtonElement;
 
   constructor(
     container: HTMLElement,
     onRename?: (sceneObject: SceneObject, name: string) => boolean,
+    materialManager?: MaterialManager,
   ) {
     this.container = container;
     this.onRename = onRename;
+    this.materialManager = materialManager ?? null;
 
     this.closeButton = document.createElement("button");
     this.closeButton.className = "inspector-close";
@@ -199,10 +204,146 @@ export class InspectorPanel {
         .onChange((value: number) => {
           object.scale.z = value;
         });
+
+      if (this.materialManager) {
+        const materials = this.materialManager.getMaterials();
+        const materialOptions: Record<string, string> = {};
+        for (const material of materials) {
+          materialOptions[material.name] = material.id;
+        }
+
+        let assignedMesh: THREE.Mesh | null = null;
+        object.traverse((child: THREE.Object3D) => {
+          if (!assignedMesh && child instanceof THREE.Mesh) {
+            assignedMesh = child as THREE.Mesh;
+          }
+        });
+        const assignedThreeMaterial =
+          assignedMesh !== null
+            ? (assignedMesh as THREE.Mesh).material
+            : null;
+        const assignedMaterial =
+          assignedThreeMaterial instanceof THREE.Material
+            ? this.materialManager.getMaterialByThreeMaterial(
+                assignedThreeMaterial,
+              )
+            : undefined;
+        const activeMaterial =
+          assignedMaterial ??
+          this.materialManager.initializeDefaultFromObject(object);
+
+        this.gui
+          .add(
+            { material: activeMaterial?.id ?? materials[0]?.id ?? "" },
+            "material",
+            materialOptions,
+          )
+          .name("Material")
+          .onChange((materialId: string) => {
+            this.materialManager?.assignToObject(materialId, object);
+            this.render();
+          });
+
+        if (activeMaterial) {
+          const live = {
+            baseTexture: activeMaterial.savedSettings.texturePath,
+            color: `#${activeMaterial.material.color.getHexString()}`,
+            metallic: activeMaterial.material.metalness,
+            roughness: activeMaterial.material.roughness,
+            metallicMap: activeMaterial.savedSettings.metallicMapPath,
+            roughnessMap: activeMaterial.savedSettings.roughnessMapPath,
+            normalMap: activeMaterial.savedSettings.normalMapPath,
+            aoMap: activeMaterial.savedSettings.aoMapPath,
+            displacementMap: activeMaterial.savedSettings.displacementMapPath,
+            normalScale: activeMaterial.savedSettings.normalScale,
+            aoIntensity: activeMaterial.savedSettings.aoIntensity,
+            displacementScale: activeMaterial.savedSettings.displacementScale,
+            tileX: activeMaterial.material.map?.repeat.x ?? 1,
+            tileY: activeMaterial.material.map?.repeat.y ?? 1,
+          };
+          const liveFolder = this.gui.addFolder(
+            this.materialManager.isDefaultMaterial(activeMaterial.id)
+              ? "Default Material"
+              : "Assigned Material",
+          );
+          liveFolder.open();
+          const toOptions = (
+            kind: "base" | "metallic" | "roughness" | "normal" | "ao" | "displacement",
+          ): Record<string, string | null> => {
+            const options: Record<string, string | null> = { None: null };
+            for (const asset of this.materialManager!.getAssetsByKind(kind)) {
+              options[asset.name] = asset.path;
+            }
+            return options;
+          };
+          const textureOptions = {
+            base: toOptions("base"),
+            metallic: toOptions("metallic"),
+            roughness: toOptions("roughness"),
+            normal: toOptions("normal"),
+            ao: toOptions("ao"),
+            displacement: toOptions("displacement"),
+          };
+          addMaterialPropertyControls(
+            liveFolder,
+            live,
+            textureOptions,
+            (next) => {
+              const asset = this.materialManager?.getAssets().find(
+                (item) => item.path === next.baseTexture,
+              );
+              this.materialManager?.updateLive(activeMaterial.id, {
+                color: next.color,
+                metalness: next.metallic,
+                roughness: next.roughness,
+                texturePath: next.baseTexture,
+                textureAssetName: asset?.name ?? null,
+                metallicMapPath: next.metallicMap,
+                metallicMapAssetName:
+                  this.materialManager?.getAssets().find(
+                    (item) => item.path === next.metallicMap,
+                  )?.name ?? null,
+                roughnessMapPath: next.roughnessMap,
+                roughnessMapAssetName:
+                  this.materialManager?.getAssets().find(
+                    (item) => item.path === next.roughnessMap,
+                  )?.name ?? null,
+                normalMapPath: next.normalMap,
+                normalMapAssetName:
+                  this.materialManager?.getAssets().find(
+                    (item) => item.path === next.normalMap,
+                  )?.name ?? null,
+                aoMapPath: next.aoMap,
+                aoMapAssetName:
+                  this.materialManager?.getAssets().find(
+                    (item) => item.path === next.aoMap,
+                  )?.name ?? null,
+                displacementMapPath: next.displacementMap,
+                displacementMapAssetName:
+                  this.materialManager?.getAssets().find(
+                    (item) => item.path === next.displacementMap,
+                  )?.name ?? null,
+                normalScale: next.normalScale,
+                aoIntensity: next.aoIntensity,
+                displacementScale: next.displacementScale,
+                tileX: next.tileX,
+                tileY: next.tileY,
+              });
+              this.materialManager?.assignToObject(
+                activeMaterial.id,
+                object,
+              );
+            },
+          );
+        }
+      }
     }
 
     const materials = this.getMaterials();
-    if (materials.length > 0) {
+    if (
+      materials.length > 0 &&
+      !(this.sceneObject.category === "object" && this.materialManager)
+    ) {
       this.gui
         .addColor(appearance, "color")
         .name("Color")

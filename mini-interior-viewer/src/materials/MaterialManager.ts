@@ -25,6 +25,7 @@ export interface MaterialSettings {
   color: string;
   metalness: number;
   roughness: number;
+  envMapIntensity: number;
   texturePath: string | null;
   textureAssetName: string | null;
   metallicMapPath: string | null;
@@ -61,7 +62,7 @@ export class MaterialManager {
     this.defaultMaterialId = this.createMaterial("Default").id;
     this.createObjectDefaultPresets();
     this.createLitPresets();
-  }
+  } // constructor
 
   private createObjectDefaultPresets(): void {
     const presets: Array<{
@@ -70,6 +71,7 @@ export class MaterialManager {
       color: string;
       roughness: number;
       metalness: number;
+      envMapIntensity: number;
     }> = [
       {
         type: "chair",
@@ -77,6 +79,7 @@ export class MaterialManager {
         color: "#8b4513",
         roughness: 0.65,
         metalness: 0,
+        envMapIntensity: 1.0,
       },
       {
         type: "desk",
@@ -84,6 +87,7 @@ export class MaterialManager {
         color: "#9a6338",
         roughness: 0.65,
         metalness: 0,
+        envMapIntensity: 1.0,
       },
       {
         type: "cube",
@@ -91,6 +95,7 @@ export class MaterialManager {
         color: "#ffaa55",
         roughness: 0.5,
         metalness: 0,
+        envMapIntensity: 1.0,
       },
       {
         type: "sphere",
@@ -98,6 +103,7 @@ export class MaterialManager {
         color: "#6699ff",
         roughness: 0.5,
         metalness: 0,
+        envMapIntensity: 1.0,
       },
     ];
 
@@ -110,11 +116,12 @@ export class MaterialManager {
         color: preset.color,
         roughness: preset.roughness,
         metalness: preset.metalness,
+        envMapIntensity: preset.envMapIntensity,
       };
       entry.savedSettings = { ...settings };
       this.applySettings(entry, settings);
       this.typeDefaultIds.set(preset.type, entry.id);
-    } // for (const preset of presets)
+    }
   } // createObjectDefaultPresets
 
   public getDefaultMaterialForType(type: string): SceneMaterial | undefined {
@@ -158,10 +165,14 @@ export class MaterialManager {
       const normal = find("_NormalGL");
       const ao = find("_AmbientOcclusion");
       const height = find("_Displacement");
+      const isMetalPreset = preset.name === "Metal Lit";
       const settings: MaterialSettings = {
         ...sceneMaterial.savedSettings,
         name: preset.name,
         shader: "Lit",
+        metalness: isMetalPreset ? 1.0 : 0.0,
+        roughness: isMetalPreset ? 1.0 : 0.5,
+        envMapIntensity: isMetalPreset ? 1.35 : 1.0,
         displacementScale: 0.02,
         texturePath: base,
         textureAssetName:
@@ -183,7 +194,7 @@ export class MaterialManager {
       };
       this.saveSettings(sceneMaterial.id, settings);
     }
-  }
+  } // createLitPresets
 
   public getAssets(): MaterialAsset[] {
     return Object.entries(textureModules)
@@ -196,7 +207,7 @@ export class MaterialManager {
         url,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  } // getAssets
+  }
 
   public getAssetsByKind(
     kind: "base" | "metallic" | "roughness" | "normal" | "ao" | "displacement",
@@ -210,11 +221,11 @@ export class MaterialManager {
       displacement: /(Displacement|Height)/i,
     };
     return this.getAssets().filter((asset) => patterns[kind].test(asset.name));
-  }
+  } // getAssets
 
   public updateShaderGlobals(camera: THREE.Camera): void {
     void camera;
-  }
+  } // updateShaderGlobals
 
   public getMaterials(): SceneMaterial[] {
     return Array.from(this.materials.values());
@@ -226,11 +237,11 @@ export class MaterialManager {
 
   public isDefaultMaterial(id: string): boolean {
     return id === this.defaultMaterialId;
-  }
+  } // isDefaultMaterial
 
   public getDefaultMaterial(): SceneMaterial | undefined {
     return this.materials.get(this.defaultMaterialId);
-  }
+  } // getDefaultMaterial
 
   public initDefaultFromObject(
     object: THREE.Object3D,
@@ -240,7 +251,21 @@ export class MaterialManager {
 
     this.assignToObject(defaultMaterial.id, object);
     return defaultMaterial;
-  }
+  } // initDefaultFromObject
+
+  public getDefaultMaterialId(): string {
+    return this.defaultMaterialId;
+  } // getDefaultMaterialId
+
+  public getTypeDefaultMaterialId(type: string): string | undefined {
+    return this.typeDefaultIds.get(type);
+  } // getTypeDefaultMaterialId
+
+  public getTypeDefaultMaterial(type: string): SceneMaterial | undefined {
+    const id = this.typeDefaultIds.get(type);
+    if (!id) return undefined;
+    return this.materials.get(id);
+  } // getTypeDefaultMaterial
 
   public createMaterial(
     name: string,
@@ -256,6 +281,7 @@ export class MaterialManager {
             color: 0xffffff,
             roughness: 0.5,
             metalness: 0,
+            envMapIntensity: 1.0,
           });
 
     const sceneMaterial: SceneMaterial = {
@@ -272,6 +298,7 @@ export class MaterialManager {
         color: "#ffffff",
         metalness: 0,
         roughness: 0.5,
+        envMapIntensity: 1.0,
         texturePath: null,
         textureAssetName: null,
         metallicMapPath: null,
@@ -302,8 +329,9 @@ export class MaterialManager {
       color: 0xffffff,
       roughness: 0.5,
       metalness: 0,
+      envMapIntensity: 1.0,
     });
-  }
+  } // createTexturedLitMaterial
 
   public renameMaterial(id: string, name: string): boolean {
     const sceneMaterial = this.materials.get(id);
@@ -357,6 +385,7 @@ export class MaterialManager {
           if (!override) {
             override = sceneMaterial.material.clone();
             override.name = `${sceneMaterial.material.name}_BoxSafe`;
+            override.envMapIntensity = sceneMaterial.material.envMapIntensity;
             override.displacementMap = null;
             override.displacementScale = 0;
             const overrides = this.boxOverrides.get(id) ?? new Set();
@@ -369,7 +398,7 @@ export class MaterialManager {
         child.material = sceneMaterial.material;
       }
     });
-  } // assignToObject
+  } // setTextureTiling
 
   public getMaterialByThreeMaterial(
     material: THREE.Material,
@@ -385,7 +414,7 @@ export class MaterialManager {
       }
     }
     return undefined;
-  }
+  } // getMaterialByThreeMaterial
 
   public updateLive(id: string, settings: Partial<MaterialSettings>): void {
     const sceneMaterial = this.materials.get(id);
@@ -394,7 +423,7 @@ export class MaterialManager {
     const next = { ...sceneMaterial.savedSettings, ...settings };
     sceneMaterial.savedSettings = next;
     this.applySettings(sceneMaterial, next);
-  }
+  } // updateLive
 
   public getSavedSettings(id: string): MaterialSettings | null {
     const sceneMaterial = this.materials.get(id);
@@ -402,17 +431,15 @@ export class MaterialManager {
     if (!sceneMaterial) return null;
 
     return { ...sceneMaterial.savedSettings };
-  }
+  } // getSavedSettings
 
-  // Inspector에서 조작한 임시 설정을 실제 Material에 미리보기
   public previewSettings(id: string, settings: MaterialSettings): void {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial) return;
 
     this.applySettings(sceneMaterial, settings);
-  }
+  } // previewSettings
 
-  // 저장 버튼을 눌렀을 때 호출
   public saveSettings(id: string, settings: MaterialSettings): void {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial) return;
@@ -420,9 +447,8 @@ export class MaterialManager {
     sceneMaterial.savedSettings = { ...settings };
 
     this.applySettings(sceneMaterial, settings);
-  }
+  } // saveSettings
 
-  // 저장된 설정으로 되돌리기
   public discardChanges(id: string): void {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial) return;
@@ -430,7 +456,6 @@ export class MaterialManager {
     this.applySettings(sceneMaterial, sceneMaterial.savedSettings);
   } // discardChanges
 
-  // Material을 삭제하고, 해당 Material을 사용하는 Object들은 Default Material로 변경
   public deleteMaterial(id: string, objects: THREE.Object3D[]): boolean {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial || this.isProtectedDefaultMaterial(sceneMaterial.id)) {
@@ -457,7 +482,6 @@ export class MaterialManager {
     return true;
   } // deleteMaterial
 
-  // 실제 Three.js Material에 설정 적용
   private applySettings(
     sceneMaterial: SceneMaterial,
     settings: MaterialSettings,
@@ -471,6 +495,7 @@ export class MaterialManager {
     material.color.set(settings.color);
     material.metalness = settings.metalness;
     material.roughness = settings.roughness;
+    material.envMapIntensity = settings.envMapIntensity ?? 1.0;
     material.normalScale.set(settings.normalScale, settings.normalScale);
     material.aoMapIntensity = settings.aoIntensity;
     material.displacementScale = settings.displacementScale;
@@ -496,6 +521,7 @@ export class MaterialManager {
     for (const override of this.boxOverrides.get(sceneMaterial.id) ?? []) {
       override.copy(material);
       override.name = `${material.name}_BoxSafe`;
+      override.envMapIntensity = material.envMapIntensity;
       override.displacementMap = null;
       override.displacementScale = 0;
       override.needsUpdate = true;
@@ -542,5 +568,5 @@ export class MaterialManager {
       material.displacementMap = texture;
     }
     material.needsUpdate = true;
-  }
+  } // applyMap
 }

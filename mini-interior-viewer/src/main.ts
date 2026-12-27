@@ -26,16 +26,12 @@ room.create(scene);
 
 // Lighting
 const ambientLight = new THREE.HemisphereLight(0xffffff, 0x444444, 2.0);
-
 scene.add(ambientLight);
 
 const directionalLight = new THREE.DirectionalLight(0xffffff, 3.0);
-
 directionalLight.position.set(3, 7, 4);
 directionalLight.castShadow = true;
-
 directionalLight.shadow.mapSize.set(2048, 2048);
-
 scene.add(directionalLight);
 
 const textureLoader = new THREE.TextureLoader();
@@ -80,14 +76,12 @@ objectManager.registerObject(
   "light",
   "Ambient Light",
 );
-
 objectManager.registerObject(
   directionalLight,
   "directionalLight",
   "light",
   "Directional Light",
 );
-
 objectManager.registerObject(
   sceneManager.getCamera(),
   "camera",
@@ -96,17 +90,14 @@ objectManager.registerObject(
 );
 
 const hierarchyContainer = document.getElementById("hierarchy-panel");
-
 if (!hierarchyContainer) {
   throw new Error("Hierarchy panel element not found.");
 }
 
 let selectedObject: SceneObject | null = null;
-
 let movingObject: SceneObject | null = null;
 
 const inspectorContainer = document.getElementById("inspector-panel");
-
 if (!inspectorContainer) {
   throw new Error("Inspector panel element not found.");
 }
@@ -115,11 +106,9 @@ const inspectorPanel = new InspectorPanel(
   inspectorContainer,
   (object, name) => {
     const renamed = objectManager.renameObject(object.id, name);
-
     if (renamed) {
       hierarchyPanel.refresh();
     }
-
     return renamed;
   },
   materialManager,
@@ -128,7 +117,6 @@ const inspectorPanel = new InspectorPanel(
 const materialInspectorContainer = document.getElementById(
   "material-inspector-panel",
 );
-
 if (!materialInspectorContainer) {
   throw new Error("Material inspector panel element not found.");
 }
@@ -137,6 +125,42 @@ const materialInspector = new MaterialInspector(
   materialInspectorContainer,
   materialManager,
 );
+
+const collectBakeExcludeObjects = (): THREE.Object3D[] => {
+  const excludes: THREE.Object3D[] = [
+    ambientLightIcon,
+    directionalLightIcon,
+    cameraIcon,
+  ];
+
+  for (const item of objectManager.getObjects()) {
+    if (item.category !== "object") continue;
+
+    let hasMetalMaterial = false;
+    item.object.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+      for (const mat of mats) {
+        const sceneMat = materialManager.getMaterialByThreeMaterial(mat);
+        if (
+          sceneMat?.name === "Metal Lit" ||
+          (sceneMat?.savedSettings.metalness ?? 0) >= 0.8 ||
+          (mat instanceof THREE.MeshStandardMaterial && mat.metalness >= 0.8)
+        ) {
+          hasMetalMaterial = true;
+        }
+      }
+    });
+
+    if (hasMetalMaterial) {
+      excludes.push(item.object);
+    }
+  }
+
+  return excludes;
+};
 
 const hierarchyPanel = new HierarchyPanel(
   hierarchyContainer,
@@ -164,7 +188,35 @@ const hierarchyPanel = new HierarchyPanel(
     inspectorPanel.close();
     materialInspector.open(material);
   },
+  (enabled) => {
+    sceneManager.SetEnvironmentEnabled(enabled);
+  },
+  () => {
+    const beforeUuid = scene.environment?.uuid;
+    const baked = sceneManager.BakeEnvironment({
+      position: new THREE.Vector3(0, 1.5, 0),
+      size: 256,
+      intensity: 1.0,
+      excludeObjects: collectBakeExcludeObjects(),
+    });
+    console.log("[EnvBake]", beforeUuid, "->", baked.uuid);
+  },
 );
+
+const bakeRoomEnvironment = (): void => {
+  const beforeUuid = scene.environment?.uuid;
+  const baked = sceneManager.BakeEnvironment({
+    position: new THREE.Vector3(0, 1.5, 0),
+    size: 256,
+    intensity: 1.0,
+    excludeObjects: collectBakeExcludeObjects(),
+  });
+  console.log("[EnvBake]", beforeUuid, "->", baked.uuid);
+};
+
+requestAnimationFrame(() => {
+  bakeRoomEnvironment();
+});
 
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);

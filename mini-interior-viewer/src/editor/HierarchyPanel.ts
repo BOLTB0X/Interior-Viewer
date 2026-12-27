@@ -35,6 +35,10 @@ export class HierarchyPanel {
   private onMoveStart?: (object: SceneObject) => void;
   private onMoveEnd?: (object: SceneObject) => void;
 
+  private environmentEnabled = true;
+  private onEnvironmentToggle?: (enabled: boolean) => void;
+  private onEnvironmentBake?: () => void;
+
   constructor(
     container: HTMLElement,
     objectManager: ObjectManager,
@@ -44,6 +48,8 @@ export class HierarchyPanel {
     onMoveEnd?: (object: SceneObject) => void,
     onInspectorOpen?: (object: SceneObject) => void,
     onMaterialOpen?: (material: SceneMaterial) => void,
+    onEnvironmentToggle?: (enabled: boolean) => void,
+    onEnvironmentBake?: () => void,
   ) {
     this.container = container;
     this.objectManager = objectManager;
@@ -53,7 +59,8 @@ export class HierarchyPanel {
     this.onMoveEnd = onMoveEnd;
     this.onInspectorOpen = onInspectorOpen;
     this.onMaterialOpen = onMaterialOpen;
-
+    this.onEnvironmentToggle = onEnvironmentToggle;
+    this.onEnvironmentBake = onEnvironmentBake;
     this.render();
   }
 
@@ -82,6 +89,7 @@ export class HierarchyPanel {
       this.addCategory(tree, "lights", "Lights");
       this.addCategory(tree, "cameras", "Cameras");
       this.addCategory(tree, "materials", "Materials");
+      this.addEnvironmentRow(tree);
     }
 
     this.container.appendChild(tree);
@@ -350,7 +358,7 @@ export class HierarchyPanel {
     });
 
     return row;
-  }
+  } // createItemRow
 
   private getIconUrl(sceneObject: SceneObject): string | null {
     if (sceneObject.type === "camera") return cameraIconUrl;
@@ -359,21 +367,21 @@ export class HierarchyPanel {
       return directionalLightIconUrl;
     }
     return null;
-  }
+  } // getIconUrl
 
   private getObjectIcon(sceneObject: SceneObject): string {
     if (sceneObject.type === "sphere") return "●";
     if (sceneObject.type === "chair") return "▥";
     if (sceneObject.type === "desk") return "▤";
     return "◇";
-  }
+  } // getObjectIcon
 
   private selectObject(id: string): void {
     this.selectedId = id;
     const object = this.objectManager.getObject(id);
     this.onSelect?.(object ?? null);
     this.updateSelectionStyle();
-  }
+  } // selectObject
 
   private toggleMove(sceneObject: SceneObject): void {
     if (this.movingId === sceneObject.id) {
@@ -386,14 +394,14 @@ export class HierarchyPanel {
     }
     this.movingId = sceneObject.id;
     this.onMoveStart?.(sceneObject);
-  }
+  } // toggleMove
 
   public finishMove(sceneObject: SceneObject): void {
     if (this.movingId !== sceneObject.id) return;
     this.movingId = null;
     this.onMoveEnd?.(sceneObject);
     this.render();
-  }
+  } // finishMove
 
   private deleteObject(id: string): void {
     const sceneObject = this.objectManager.getObject(id);
@@ -409,19 +417,62 @@ export class HierarchyPanel {
       this.onSelect?.(null);
     }
     this.render();
-  }
+  } // deleteObject
 
   public refresh(): void {
     this.render();
-  }
+  } // refresh
 
   public getSelectedId(): string | null {
     return this.selectedId;
-  }
+  } // getSelectedId
 
   private updateSelectionStyle(): void {
     for (const [id, element] of this.folderElements) {
       element.classList.toggle("is-selected", id === this.selectedId);
     }
-  }
+  } // updateSelectionStyle
+
+  private addEnvironmentRow(tree: HTMLElement): void {
+    const row = document.createElement("div");
+    row.className = "unity-item-row unity-environment-row";
+    row.style.paddingLeft = "34px";
+
+    const icon = document.createElement("span");
+    icon.className = "unity-object-icon";
+    icon.textContent = "◐";
+
+    const name = document.createElement("span");
+    name.className = "unity-item-name";
+    name.textContent = "Environment Map";
+
+    const bake = document.createElement("button");
+    bake.type = "button";
+    bake.className = "unity-row-action unity-bake";
+    bake.textContent = "Bake";
+    bake.title = "Bake Environment Map";
+    bake.style.display = "inline-flex";
+    bake.style.alignItems = "center";
+    bake.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.onEnvironmentBake?.();
+    });
+
+    const eye = document.createElement("button");
+    eye.type = "button";
+    eye.className = "unity-eye";
+    eye.textContent = this.environmentEnabled ? "◉" : "○";
+    eye.title = this.environmentEnabled
+      ? "Disable Environment Map"
+      : "Enable Environment Map";
+    eye.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.environmentEnabled = !this.environmentEnabled;
+      this.onEnvironmentToggle?.(this.environmentEnabled);
+      this.render();
+    });
+
+    row.append(icon, name, bake, eye);
+    tree.appendChild(row);
+  } // addEnvironmentRow
 }

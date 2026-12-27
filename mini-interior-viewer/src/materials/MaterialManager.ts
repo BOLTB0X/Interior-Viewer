@@ -12,7 +12,7 @@ export interface SceneMaterial {
   id: string;
   name: string;
   shader: MaterialShader;
-  material: THREE.MeshStandardMaterial;
+  material: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
   texturePath: string | null;
   textureAssetName: string | null;
 
@@ -54,9 +54,62 @@ export class MaterialManager {
   private materials = new Map<string, SceneMaterial>();
   private textureLoader = new THREE.TextureLoader();
   private defaultMaterialId: string;
+  private boxOverrides = new Map<
+    string,
+    Set<THREE.MeshPhysicalMaterial>
+  >();
 
   constructor() {
     this.defaultMaterialId = this.createMaterial("Default").id;
+    this.createLitPresets();
+  }
+
+  private createLitPresets(): void {
+    const presets = [
+      { name: "Wood Lit", folder: "WoodFloor051" },
+      { name: "Bricks Lit", folder: "Bricks050" },
+      { name: "Metal Lit", folder: "Metal049A" },
+      { name: "Grass Lit", folder: "Grass004" },
+    ];
+
+    for (const preset of presets) {
+      const assets = this.getAssets().filter((asset) =>
+        asset.path.includes(preset.folder),
+      );
+      const find = (kind: string): string | null =>
+        assets.find((asset) => asset.name.includes(kind))?.path ?? null;
+      const sceneMaterial = this.createMaterial(preset.name, "Lit");
+      const base = find("_Color");
+      const metallic = find("_Metalness");
+      const roughness = find("_Roughness");
+      const normal = find("_NormalGL");
+      const ao = find("_AmbientOcclusion");
+      const height = find("_Displacement");
+      const settings: MaterialSettings = {
+        ...sceneMaterial.savedSettings,
+        name: preset.name,
+        shader: "Lit",
+        displacementScale: 0.02,
+        texturePath: base,
+        textureAssetName: assets.find((asset) => asset.path === base)?.name ?? null,
+        metallicMapPath: metallic,
+        metallicMapAssetName:
+          assets.find((asset) => asset.path === metallic)?.name ?? null,
+        roughnessMapPath: roughness,
+        roughnessMapAssetName:
+          assets.find((asset) => asset.path === roughness)?.name ?? null,
+        normalMapPath: normal,
+        normalMapAssetName:
+          assets.find((asset) => asset.path === normal)?.name ?? null,
+        aoMapPath: ao,
+        aoMapAssetName:
+          assets.find((asset) => asset.path === ao)?.name ?? null,
+        displacementMapPath: height,
+        displacementMapAssetName:
+          assets.find((asset) => asset.path === height)?.name ?? null,
+      };
+      this.saveSettings(sceneMaterial.id, settings);
+    }
   }
 
   public getAssets(): MaterialAsset[] {
@@ -86,6 +139,10 @@ export class MaterialManager {
     return this.getAssets().filter((asset) => patterns[kind].test(asset.name));
   }
 
+  public updateShaderGlobals(camera: THREE.Camera): void {
+    void camera;
+  }
+
   public getMaterials(): SceneMaterial[] {
     return Array.from(this.materials.values());
   } // getMaterials
@@ -106,29 +163,6 @@ export class MaterialManager {
     const defaultMaterial = this.getDefaultMaterial();
     if (!defaultMaterial) return undefined;
 
-    let sourceMaterial: THREE.MeshStandardMaterial | null = null;
-    object.traverse((child) => {
-      if (
-        sourceMaterial === null &&
-        child instanceof THREE.Mesh &&
-        child.material instanceof THREE.MeshStandardMaterial
-      ) {
-        sourceMaterial = child.material;
-      }
-    });
-
-    if (sourceMaterial) {
-      const source = sourceMaterial as THREE.MeshStandardMaterial;
-      const settings: MaterialSettings = {
-        ...defaultMaterial.savedSettings,
-        color: `#${source.color.getHexString()}`,
-        metalness: source.metalness,
-        roughness: source.roughness,
-      };
-      defaultMaterial.savedSettings = settings;
-      this.applySettings(defaultMaterial, settings);
-    }
-
     this.assignToObject(defaultMaterial.id, object);
     return defaultMaterial;
   }
@@ -139,12 +173,15 @@ export class MaterialManager {
   ): SceneMaterial {
     const id = crypto.randomUUID();
 
-    const material = new THREE.MeshStandardMaterial({
-      name,
-      color: 0xffffff,
-      roughness: 0.5,
-      metalness: 0,
-    });
+    const material =
+      shader === "Lit"
+        ? this.createTexturedLitMaterial(name)
+        : new THREE.MeshStandardMaterial({
+            name,
+            color: 0xffffff,
+            roughness: 0.5,
+            metalness: 0,
+          });
 
     const sceneMaterial: SceneMaterial = {
       id,
@@ -174,7 +211,7 @@ export class MaterialManager {
         displacementMapAssetName: null,
         normalScale: 1,
         aoIntensity: 1,
-        displacementScale: 0.1,
+        displacementScale: 0.02,
         tileX: 1,
         tileY: 1,
       },
@@ -183,6 +220,15 @@ export class MaterialManager {
     this.materials.set(id, sceneMaterial);
     return sceneMaterial;
   } // createMaterial
+
+  private createTexturedLitMaterial(name: string): THREE.MeshPhysicalMaterial {
+    return new THREE.MeshPhysicalMaterial({
+      name,
+      color: 0xffffff,
+      roughness: 0.5,
+      metalness: 0,
+    });
+  }
 
   public renameMaterial(id: string, name: string): boolean {
     const sceneMaterial = this.materials.get(id);
@@ -215,7 +261,8 @@ export class MaterialManager {
 
   public setTextureTiling(id: string, repeatX: number, repeatY: number): void {
     const sceneMaterial = this.materials.get(id);
-    sceneMaterial?.material.map?.repeat.set(repeatX, repeatY);
+    if (!sceneMaterial) return;
+    sceneMaterial.material.map?.repeat.set(repeatX, repeatY);
   } // setTextureTiling
 
   public assignToObject(id: string, object: THREE.Object3D): void {
@@ -224,6 +271,26 @@ export class MaterialManager {
 
     object.traverse((child) => {
       if (child instanceof THREE.Mesh) {
+        if (
+          child.geometry instanceof THREE.BoxGeometry &&
+          sceneMaterial.material instanceof THREE.MeshPhysicalMaterial
+        ) {
+          let override =
+            Array.from(this.boxOverrides.get(id) ?? []).find(
+              (material) => material.name === `${sceneMaterial.material.name}_BoxSafe`,
+            );
+          if (!override) {
+            override = sceneMaterial.material.clone();
+            override.name = `${sceneMaterial.material.name}_BoxSafe`;
+            override.displacementMap = null;
+            override.displacementScale = 0;
+            const overrides = this.boxOverrides.get(id) ?? new Set();
+            overrides.add(override);
+            this.boxOverrides.set(id, overrides);
+          }
+          child.material = override;
+          return;
+        }
         child.material = sceneMaterial.material;
       }
     });
@@ -232,9 +299,17 @@ export class MaterialManager {
   public getMaterialByThreeMaterial(
     material: THREE.Material,
   ): SceneMaterial | undefined {
-    return this.getMaterials().find(
-      (sceneMaterial) => sceneMaterial.material === material,
-    );
+    for (const sceneMaterial of this.getMaterials()) {
+      if (sceneMaterial.material === material) return sceneMaterial;
+      if (
+        this.boxOverrides
+          .get(sceneMaterial.id)
+          ?.has(material as THREE.MeshPhysicalMaterial)
+      ) {
+        return sceneMaterial;
+      }
+    }
+    return undefined;
   }
 
   public updateLive(
@@ -322,8 +397,8 @@ export class MaterialManager {
     sceneMaterial.shader = settings.shader;
 
     const material = sceneMaterial.material;
-
     material.name = settings.name;
+
     material.color.set(settings.color);
     material.metalness = settings.metalness;
     material.roughness = settings.roughness;
@@ -347,6 +422,14 @@ export class MaterialManager {
       material.roughnessMap,
     ]) {
       map?.repeat.set(settings.tileX, settings.tileY);
+    }
+
+    for (const override of this.boxOverrides.get(sceneMaterial.id) ?? []) {
+      override.copy(material);
+      override.name = `${material.name}_BoxSafe`;
+      override.displacementMap = null;
+      override.displacementScale = 0;
+      override.needsUpdate = true;
     }
   } // applySettings
 

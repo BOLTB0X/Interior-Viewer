@@ -245,11 +245,20 @@ export class InspectorPanel {
           });
 
         if (activeMaterial) {
+          const activeStandard =
+            activeMaterial.material instanceof THREE.MeshStandardMaterial
+              ? activeMaterial.material
+              : null;
+          const activeBaseColor = activeStandard
+            ? `#${activeStandard.color.getHexString()}`
+            : "#ffffff";
+          const activeMetallic = activeStandard?.metalness ?? 0;
+          const activeRoughness = activeStandard?.roughness ?? 0.5;
           const live = {
             baseTexture: activeMaterial.savedSettings.texturePath,
-            color: `#${activeMaterial.material.color.getHexString()}`,
-            metallic: activeMaterial.material.metalness,
-            roughness: activeMaterial.material.roughness,
+            color: activeBaseColor,
+            metallic: activeMetallic,
+            roughness: activeRoughness,
             metallicMap: activeMaterial.savedSettings.metallicMapPath,
             roughnessMap: activeMaterial.savedSettings.roughnessMapPath,
             normalMap: activeMaterial.savedSettings.normalMapPath,
@@ -258,8 +267,8 @@ export class InspectorPanel {
             normalScale: activeMaterial.savedSettings.normalScale,
             aoIntensity: activeMaterial.savedSettings.aoIntensity,
             displacementScale: activeMaterial.savedSettings.displacementScale,
-            tileX: activeMaterial.material.map?.repeat.x ?? 1,
-            tileY: activeMaterial.material.map?.repeat.y ?? 1,
+            tileX: activeStandard?.map?.repeat.x ?? 1,
+            tileY: activeStandard?.map?.repeat.y ?? 1,
           };
           const liveFolder = this.gui.addFolder(
             this.materialManager.isDefaultMaterial(activeMaterial.id)

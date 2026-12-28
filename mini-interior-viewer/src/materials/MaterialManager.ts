@@ -53,16 +53,89 @@ const textureModules = import.meta.glob("../assets/**/*.{png,jpg,jpeg,webp}", {
 export class MaterialManager {
   private materials = new Map<string, SceneMaterial>();
   private textureLoader = new THREE.TextureLoader();
+  private typeDefaultIds = new Map<string, string>();
   private defaultMaterialId: string;
-  private boxOverrides = new Map<
-    string,
-    Set<THREE.MeshPhysicalMaterial>
-  >();
+  private boxOverrides = new Map<string, Set<THREE.MeshPhysicalMaterial>>();
 
   constructor() {
     this.defaultMaterialId = this.createMaterial("Default").id;
+    this.createObjectDefaultPresets();
     this.createLitPresets();
   }
+
+  private createObjectDefaultPresets(): void {
+    const presets: Array<{
+      type: string;
+      name: string;
+      color: string;
+      roughness: number;
+      metalness: number;
+    }> = [
+      {
+        type: "chair",
+        name: "Default-Chair",
+        color: "#8b4513",
+        roughness: 0.65,
+        metalness: 0,
+      },
+      {
+        type: "desk",
+        name: "Default-Desk",
+        color: "#9a6338",
+        roughness: 0.65,
+        metalness: 0,
+      },
+      {
+        type: "cube",
+        name: "Default-Cube",
+        color: "#ffaa55",
+        roughness: 0.5,
+        metalness: 0,
+      },
+      {
+        type: "sphere",
+        name: "Default-Sphere",
+        color: "#6699ff",
+        roughness: 0.5,
+        metalness: 0,
+      },
+    ];
+
+    for (const preset of presets) {
+      const entry = this.createMaterial(preset.name, "Standard");
+      const settings: MaterialSettings = {
+        ...entry.savedSettings,
+        name: preset.name,
+        shader: "Standard",
+        color: preset.color,
+        roughness: preset.roughness,
+        metalness: preset.metalness,
+      };
+      entry.savedSettings = { ...settings };
+      this.applySettings(entry, settings);
+      this.typeDefaultIds.set(preset.type, entry.id);
+    } // for (const preset of presets)
+  } // createObjectDefaultPresets
+
+  public getDefaultMaterialForType(type: string): SceneMaterial | undefined {
+    const id = this.typeDefaultIds.get(type) ?? this.defaultMaterialId;
+    return this.materials.get(id);
+  } // getDefaultMaterialForType
+
+  public initObjectDefault(
+    type: string,
+    object: THREE.Object3D,
+  ): SceneMaterial | undefined {
+    const preset = this.getDefaultMaterialForType(type);
+    if (!preset) return undefined;
+    this.assignToObject(preset.id, object);
+    return preset;
+  } // initObjectDefault
+
+  public isProtectedDefaultMaterial(id: string): boolean {
+    if (id === this.defaultMaterialId) return true;
+    return Array.from(this.typeDefaultIds.values()).includes(id);
+  } // isProtectedDefaultMaterial
 
   private createLitPresets(): void {
     const presets = [
@@ -91,7 +164,8 @@ export class MaterialManager {
         shader: "Lit",
         displacementScale: 0.02,
         texturePath: base,
-        textureAssetName: assets.find((asset) => asset.path === base)?.name ?? null,
+        textureAssetName:
+          assets.find((asset) => asset.path === base)?.name ?? null,
         metallicMapPath: metallic,
         metallicMapAssetName:
           assets.find((asset) => asset.path === metallic)?.name ?? null,
@@ -102,8 +176,7 @@ export class MaterialManager {
         normalMapAssetName:
           assets.find((asset) => asset.path === normal)?.name ?? null,
         aoMapPath: ao,
-        aoMapAssetName:
-          assets.find((asset) => asset.path === ao)?.name ?? null,
+        aoMapAssetName: assets.find((asset) => asset.path === ao)?.name ?? null,
         displacementMapPath: height,
         displacementMapAssetName:
           assets.find((asset) => asset.path === height)?.name ?? null,
@@ -159,7 +232,9 @@ export class MaterialManager {
     return this.materials.get(this.defaultMaterialId);
   }
 
-  public initializeDefaultFromObject(object: THREE.Object3D): SceneMaterial | undefined {
+  public initDefaultFromObject(
+    object: THREE.Object3D,
+  ): SceneMaterial | undefined {
     const defaultMaterial = this.getDefaultMaterial();
     if (!defaultMaterial) return undefined;
 
@@ -275,10 +350,10 @@ export class MaterialManager {
           child.geometry instanceof THREE.BoxGeometry &&
           sceneMaterial.material instanceof THREE.MeshPhysicalMaterial
         ) {
-          let override =
-            Array.from(this.boxOverrides.get(id) ?? []).find(
-              (material) => material.name === `${sceneMaterial.material.name}_BoxSafe`,
-            );
+          let override = Array.from(this.boxOverrides.get(id) ?? []).find(
+            (material) =>
+              material.name === `${sceneMaterial.material.name}_BoxSafe`,
+          );
           if (!override) {
             override = sceneMaterial.material.clone();
             override.name = `${sceneMaterial.material.name}_BoxSafe`;
@@ -312,10 +387,7 @@ export class MaterialManager {
     return undefined;
   }
 
-  public updateLive(
-    id: string,
-    settings: Partial<MaterialSettings>,
-  ): void {
+  public updateLive(id: string, settings: Partial<MaterialSettings>): void {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial) return;
 
@@ -359,12 +431,9 @@ export class MaterialManager {
   } // discardChanges
 
   // Material을 삭제하고, 해당 Material을 사용하는 Object들은 Default Material로 변경
-  public deleteMaterial(
-    id: string,
-    objects: THREE.Object3D[],
-  ): boolean {
+  public deleteMaterial(id: string, objects: THREE.Object3D[]): boolean {
     const sceneMaterial = this.materials.get(id);
-    if (!sceneMaterial || sceneMaterial.id === this.defaultMaterialId) {
+    if (!sceneMaterial || this.isProtectedDefaultMaterial(sceneMaterial.id)) {
       return false;
     }
 

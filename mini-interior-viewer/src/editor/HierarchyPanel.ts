@@ -4,7 +4,10 @@ import directionalLightIconUrl from "../assets/directionalLight.png";
 
 import { ObjectManager } from "../objects/ObjectManager";
 import type { ObjectType, SceneObject } from "../objects/SceneObject";
-import { MaterialManager, type SceneMaterial } from "../materials/MaterialManager";
+import {
+  MaterialManager,
+  type SceneMaterial,
+} from "../materials/MaterialManager";
 
 type CategoryKey = "objects" | "lights" | "cameras" | "materials";
 
@@ -15,6 +18,7 @@ export class HierarchyPanel {
   private folderElements = new Map<string, HTMLElement>();
 
   private selectedId: string | null = null;
+  private suppressInspectorId: string | null = null;
   private movingId: string | null = null;
   private deletedObjects = new Map<string, SceneObject>();
   private sceneOpen = true;
@@ -81,7 +85,7 @@ export class HierarchyPanel {
     }
 
     this.container.appendChild(tree);
-  }
+  } // render
 
   private addCategory(
     tree: HTMLElement,
@@ -116,18 +120,16 @@ export class HierarchyPanel {
       return;
     }
 
-    const items = this.objectManager
-      .getObjects()
-      .filter((item) => {
-        if (key === "objects") return item.category === "object";
-        if (key === "lights") return item.category === "light";
-        return item.category === "camera";
-      });
+    const items = this.objectManager.getObjects().filter((item) => {
+      if (key === "objects") return item.category === "object";
+      if (key === "lights") return item.category === "light";
+      return item.category === "camera";
+    });
 
     for (const item of items) {
       tree.appendChild(this.createItemRow(item));
     }
-  }
+  } // addCategory
 
   private createFolderRow(
     label: string,
@@ -166,7 +168,7 @@ export class HierarchyPanel {
       row.appendChild(add);
     }
     return row;
-  }
+  } // createFolderRow
 
   private showCreateMenu(folder: HTMLElement): void {
     folder.querySelector(".unity-create-menu")?.remove();
@@ -193,7 +195,7 @@ export class HierarchyPanel {
     }
 
     folder.appendChild(menu);
-  }
+  } // showCreateMenu
 
   private showMaterialCreateMenu(folder: HTMLElement): void {
     folder.querySelector(".unity-create-menu")?.remove();
@@ -220,7 +222,7 @@ export class HierarchyPanel {
     }
 
     folder.appendChild(menu);
-  }
+  } // showMaterialCreateMenu
 
   private createMaterialRow(sceneMaterial: SceneMaterial): HTMLElement {
     const row = document.createElement("div");
@@ -237,7 +239,7 @@ export class HierarchyPanel {
 
     row.append(icon, name);
 
-    if (!this.materialManager.isDefaultMaterial(sceneMaterial.id)) {
+    if (!this.materialManager.isProtectedDefaultMaterial(sceneMaterial.id)) {
       const remove = document.createElement("button");
       remove.className = "unity-row-action unity-delete";
       remove.textContent = "×";
@@ -258,7 +260,7 @@ export class HierarchyPanel {
       this.onMaterialOpen?.(sceneMaterial);
     });
     return row;
-  }
+  } // createMaterialRow
 
   private createAndMove(type: ObjectType): void {
     const sceneObject = this.objectManager.createObject(type);
@@ -268,7 +270,7 @@ export class HierarchyPanel {
     this.onMoveStart?.(sceneObject);
     this.openCategories.add("objects");
     this.render();
-  }
+  } // createAndMove
 
   private createItemRow(sceneObject: SceneObject): HTMLElement {
     const row = document.createElement("div");
@@ -276,8 +278,7 @@ export class HierarchyPanel {
     row.classList.toggle("is-selected", sceneObject.id === this.selectedId);
     row.classList.toggle("is-moving", sceneObject.id === this.movingId);
     row.dataset.objectId = sceneObject.id;
-    row.style.paddingLeft =
-      sceneObject.category === "object" ? "58px" : "76px";
+    row.style.paddingLeft = sceneObject.category === "object" ? "58px" : "76px";
     this.folderElements.set(sceneObject.id, row);
 
     const icon = document.createElement("span");
@@ -315,10 +316,16 @@ export class HierarchyPanel {
       move.textContent = sceneObject.id === this.movingId ? "Finish" : "Move";
       move.title = move.textContent;
       move.addEventListener("click", (event) => {
+        event.preventDefault();
         event.stopPropagation();
+        event.stopImmediatePropagation();
+
+        this.suppressInspectorId = sceneObject.id;
         this.selectObject(sceneObject.id);
         this.toggleMove(sceneObject);
-        this.render();
+        if (this.movingId === sceneObject.id) {
+          this.render();
+        }
       });
 
       const remove = document.createElement("button");
@@ -335,6 +342,10 @@ export class HierarchyPanel {
     row.append(eye);
     row.addEventListener("click", () => {
       this.selectObject(sceneObject.id);
+      if (this.suppressInspectorId === sceneObject.id) {
+        this.suppressInspectorId = null;
+        return;
+      }
       this.onInspectorOpen?.(sceneObject);
     });
 

@@ -4,6 +4,7 @@ import { Chair } from "./Chair";
 import { Cube } from "./Cube";
 import { Desk } from "./Desk";
 import { Sphere } from "./Sphere";
+import { Cup } from "./Cup";
 import type { MaterialManager } from "../materials/MaterialManager";
 
 import type {
@@ -47,6 +48,10 @@ export class ObjectManager {
 
       case "desk":
         object = new Desk().create();
+        break;
+
+      case "cup":
+        object = new Cup().create();
         break;
     } // createObject
 

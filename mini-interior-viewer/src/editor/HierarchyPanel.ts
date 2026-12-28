@@ -189,6 +189,7 @@ export class HierarchyPanel {
       { label: "Cube", type: "cube" },
       { label: "Chair", type: "chair" },
       { label: "Desk", type: "desk" },
+      { label: "Cup", type: "cup" },
     ];
 
     for (const option of options) {

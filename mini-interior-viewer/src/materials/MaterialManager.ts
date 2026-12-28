@@ -26,6 +26,7 @@ export interface MaterialSettings {
   metalness: number;
   roughness: number;
   envMapIntensity: number;
+  causticsStrength: number;
   texturePath: string | null;
   textureAssetName: string | null;
   metallicMapPath: string | null;
@@ -62,6 +63,7 @@ export class MaterialManager {
     this.defaultMaterialId = this.createMaterial("Default").id;
     this.createObjectDefaultPresets();
     this.createLitPresets();
+    this.createGlassPresets();
   } // constructor
 
   private createObjectDefaultPresets(): void {
@@ -72,6 +74,7 @@ export class MaterialManager {
       roughness: number;
       metalness: number;
       envMapIntensity: number;
+      causticsStrength: number;
     }> = [
       {
         type: "chair",
@@ -80,6 +83,7 @@ export class MaterialManager {
         roughness: 0.65,
         metalness: 0,
         envMapIntensity: 1.0,
+        causticsStrength: 1.0,
       },
       {
         type: "desk",
@@ -88,6 +92,7 @@ export class MaterialManager {
         roughness: 0.65,
         metalness: 0,
         envMapIntensity: 1.0,
+        causticsStrength: 1.0,
       },
       {
         type: "cube",
@@ -96,6 +101,7 @@ export class MaterialManager {
         roughness: 0.5,
         metalness: 0,
         envMapIntensity: 1.0,
+        causticsStrength: 1.0,
       },
       {
         type: "sphere",
@@ -104,6 +110,16 @@ export class MaterialManager {
         roughness: 0.5,
         metalness: 0,
         envMapIntensity: 1.0,
+        causticsStrength: 1.0,
+      },
+      {
+        type: "cup",
+        name: "Default-Cup",
+        color: "#d9ecff",
+        roughness: 0.08,
+        metalness: 0,
+        envMapIntensity: 1.25,
+        causticsStrength: 1.0,
       },
     ];
 
@@ -123,6 +139,70 @@ export class MaterialManager {
       this.typeDefaultIds.set(preset.type, entry.id);
     }
   } // createObjectDefaultPresets
+
+  private createGlassPresets(): void {
+    const presets: Array<{
+      name: string;
+      color: string;
+      roughness: number;
+      metalness: number;
+      envMapIntensity: number;
+      causticsStrength: number;
+      opacity: number;
+      transmission: number;
+      ior: number;
+      thickness: number;
+    }> = [
+      {
+        name: "Glass Clear",
+        color: "#eef7ff",
+        roughness: 0.06,
+        metalness: 0,
+        envMapIntensity: 1.2,
+        causticsStrength: 0.25,
+        opacity: 0.45,
+        transmission: 0.85,
+        ior: 1.52,
+        thickness: 0.08,
+      },
+      {
+        name: "Blue Glass",
+        color: "#6bb8ff",
+        roughness: 0.1,
+        metalness: 0,
+        envMapIntensity: 1.35,
+        causticsStrength: 0.45,
+        opacity: 0.65,
+        transmission: 0.72,
+        ior: 1.52,
+        thickness: 0.14,
+      },
+    ];
+
+    for (const preset of presets) {
+      const entry = this.createMaterial(preset.name, "Lit");
+      const physical = entry.material as THREE.MeshPhysicalMaterial;
+      physical.transparent = true;
+      physical.opacity = preset.opacity;
+      physical.transmission = preset.transmission;
+      physical.ior = preset.ior;
+      physical.thickness = preset.thickness;
+      physical.side = THREE.DoubleSide;
+
+      const settings: MaterialSettings = {
+        ...entry.savedSettings,
+        name: preset.name,
+        shader: "Lit",
+        color: preset.color,
+        roughness: preset.roughness,
+        metalness: preset.metalness,
+        envMapIntensity: preset.envMapIntensity,
+      };
+      entry.savedSettings = { ...settings };
+      this.applySettings(entry, settings);
+      physical.needsUpdate = true;
+    }
+  }
 
   public getDefaultMaterialForType(type: string): SceneMaterial | undefined {
     const id = this.typeDefaultIds.get(type) ?? this.defaultMaterialId;
@@ -299,6 +379,7 @@ export class MaterialManager {
         metalness: 0,
         roughness: 0.5,
         envMapIntensity: 1.0,
+        causticsStrength: 0,
         texturePath: null,
         textureAssetName: null,
         metallicMapPath: null,
@@ -374,6 +455,7 @@ export class MaterialManager {
 
     object.traverse((child) => {
       if (child instanceof THREE.Mesh) {
+        if (child.userData.keepOwnMaterial) return;
         if (
           child.geometry instanceof THREE.BoxGeometry &&
           sceneMaterial.material instanceof THREE.MeshPhysicalMaterial
@@ -432,6 +514,11 @@ export class MaterialManager {
 
     return { ...sceneMaterial.savedSettings };
   } // getSavedSettings
+
+  public getCausticsStrength(material: THREE.Material): number {
+    const entry = this.getMaterialByThreeMaterial(material);
+    return entry?.savedSettings.causticsStrength ?? 0;
+  }
 
   public previewSettings(id: string, settings: MaterialSettings): void {
     const sceneMaterial = this.materials.get(id);

@@ -1,4 +1,5 @@
 import GUI from "lil-gui";
+import * as THREE from "three";
 
 import { MaterialManager, type SceneMaterial } from "./MaterialManager";
 import { addMaterialPropertyControls } from "./MaterialControls";
@@ -70,6 +71,11 @@ export class MaterialInspector {
     const saved = this.manager.getSavedSettings(sceneMaterial.id);
     if (!saved) return;
 
+    const isGlassMaterial =
+      (sceneMaterial.material instanceof THREE.MeshPhysicalMaterial &&
+        sceneMaterial.material.transmission > 0) ||
+      /glass/i.test(sceneMaterial.name);
+
     const state = {
       name: saved.name,
       shader: saved.shader,
@@ -77,6 +83,7 @@ export class MaterialInspector {
       color: saved.color,
       metallic: saved.metalness,
       roughness: saved.roughness,
+      causticsStrength: saved.causticsStrength,
       metallicMap: saved.metallicMapPath,
       roughnessMap: saved.roughnessMapPath,
       normalMap: saved.normalMapPath,
@@ -116,6 +123,17 @@ export class MaterialInspector {
       () => undefined,
     );
 
+    if (isGlassMaterial) {
+      this.gui
+        .add(state, "causticsStrength", 0, 2, 0.01)
+        .name("Caustics Strength")
+        .onChange((value: number) => {
+          this.manager.updateLive(sceneMaterial.id, {
+            causticsStrength: value,
+          });
+        });
+    }
+
     this.gui
       .add(
         {
@@ -129,6 +147,8 @@ export class MaterialInspector {
               color: state.color,
               metalness: state.metallic,
               roughness: state.roughness,
+              envMapIntensity: saved.envMapIntensity,
+              causticsStrength: state.causticsStrength,
               texturePath: state.baseTexture,
               textureAssetName: asset?.name ?? null,
               metallicMapPath: state.metallicMap,

@@ -15,6 +15,11 @@ interface CupControllerLike {
   GetEffectiveCausticsStrength(): number;
 }
 
+export type CausticsStrengthFilter = (
+  obj: THREE.Object3D,
+  strength: number,
+) => number;
+
 interface CausticsUniforms {
   uCausticsTime: { value: number };
   uCausticsLightDir: { value: THREE.Vector3 };
@@ -48,7 +53,9 @@ export class CupCaustics {
   private uniforms: CausticsUniforms;
   private tempWorldPos = new THREE.Vector3();
   private tempLightDir = new THREE.Vector3();
-  private attachedMaterial: THREE.MeshStandardMaterial | null = null;
+  private attachedMaterials = new Set<THREE.MeshStandardMaterial>();
+  private compiledMaterials = new WeakSet<THREE.Material>();
+  private strengthFilter: CausticsStrengthFilter | null = null;
 
   constructor() {
     this.uniforms = {
@@ -75,18 +82,61 @@ export class CupCaustics {
     };
   } // constructor
 
+  public SetStrengthFilter(filter: CausticsStrengthFilter | null): void {
+    this.strengthFilter = filter;
+  } // SetStrengthFilter
+
   public AttachToFloor(floorMesh: THREE.Mesh): void {
-    const material = floorMesh.material;
-    if (!(material instanceof THREE.MeshStandardMaterial)) return;
-    if (this.attachedMaterial === material) return;
+    this.AttachToReceiver(floorMesh);
+  } // AttachToFloor
+
+  public AttachToReceiver(mesh: THREE.Mesh): void {
+    const materials = Array.isArray(mesh.material)
+      ? mesh.material
+      : [mesh.material];
+
+    for (const material of materials) {
+      if (!(material instanceof THREE.MeshStandardMaterial)) continue;
+      this.AttachToReceiverMaterial(material);
+    }
+  } // AttachToReceiver
+
+  public AttachToReceivers(objects: THREE.Object3D[]): void {
+    for (const obj of objects) {
+      obj.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        if (!child.receiveShadow) return;
+        this.AttachToReceiver(child);
+      });
+    }
+  } // AttachToReceivers
+
+  public AttachToReceiverMaterial(material: THREE.MeshStandardMaterial): void {
+    if (this.attachedMaterials.has(material)) return;
+    this.attachedMaterials.add(material);
+
+    if (this.compiledMaterials.has(material)) {
+      material.needsUpdate = true;
+      return;
+    }
+    this.compiledMaterials.add(material);
 
     const { header: fragHeader, body: fragBody } =
       extractShaderParts(causticsFragChunk);
 
-    this.attachedMaterial = material;
-    material.customProgramCacheKey = () => "cup-caustics-floor-v2";
+    const prevKey = material.customProgramCacheKey?.bind(material);
+    material.customProgramCacheKey = () => {
+      const baseKey = prevKey ? prevKey() : material.type;
+      return this.attachedMaterials.has(material)
+        ? `${baseKey}-cup-caustics-v2`
+        : baseKey;
+    };
 
-    material.onBeforeCompile = (shader) => {
+    const prevOnBeforeCompile = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => {
+      prevOnBeforeCompile?.(shader, renderer);
+      if (!this.attachedMaterials.has(material)) return;
+
       shader.uniforms.uCausticsTime = this.uniforms.uCausticsTime;
       shader.uniforms.uCausticsLightDir = this.uniforms.uCausticsLightDir;
       shader.uniforms.uCausticsCupCount = this.uniforms.uCausticsCupCount;
@@ -94,7 +144,8 @@ export class CupCaustics {
       shader.uniforms.uCausticsCupColor = this.uniforms.uCausticsCupColor;
       shader.uniforms.uCausticsCupParams = this.uniforms.uCausticsCupParams;
 
-      const worldPosSnippet = `
+      if (!shader.vertexShader.includes("vCausticsWorldPos")) {
+        const worldPosSnippet = `
 vec4 causticsWp = vec4( transformed, 1.0 );
 #ifdef USE_INSTANCING
   causticsWp = instanceMatrix * causticsWp;
@@ -102,23 +153,29 @@ vec4 causticsWp = vec4( transformed, 1.0 );
 causticsWp = modelMatrix * causticsWp;
 vCausticsWorldPos = causticsWp.xyz;`;
 
-      shader.vertexShader = shader.vertexShader
-        .replace("#include <common>", `#include <common>\n${causticsVertChunk}`)
-        .replace(
-          "#include <worldpos_vertex>",
-          `#include <worldpos_vertex>\n${worldPosSnippet}`,
-        );
+        shader.vertexShader = shader.vertexShader
+          .replace(
+            "#include <common>",
+            `#include <common>\n${causticsVertChunk}`,
+          )
+          .replace(
+            "#include <worldpos_vertex>",
+            `#include <worldpos_vertex>\n${worldPosSnippet}`,
+          );
+      }
 
-      shader.fragmentShader = shader.fragmentShader
-        .replace("#include <common>", `#include <common>\n${fragHeader}`)
-        .replace(
-          "#include <dithering_fragment>",
-          `${fragBody}\n#include <dithering_fragment>`,
-        );
+      if (!shader.fragmentShader.includes("applyCupCaustics")) {
+        shader.fragmentShader = shader.fragmentShader
+          .replace("#include <common>", `#include <common>\n${fragHeader}`)
+          .replace(
+            "#include <dithering_fragment>",
+            `${fragBody}\n#include <dithering_fragment>`,
+          );
+      }
     };
 
     material.needsUpdate = true;
-  } // AttachToFloor
+  } // AttachToReceiverMaterial
 
   public Update(
     elapsedTime: number,
@@ -150,7 +207,12 @@ vCausticsWorldPos = causticsWp.xyz;`;
       }
 
       const state = controller.GetLiquidState();
-      const strength = controller.GetEffectiveCausticsStrength();
+      const rawStrength = controller.GetEffectiveCausticsStrength();
+      const strength = this.strengthFilter
+        ? this.strengthFilter(obj, rawStrength)
+        : rawStrength;
+
+      if (strength <= 0) continue;
 
       obj.getWorldPosition(this.tempWorldPos);
       this.uniforms.uCausticsCupPos.value[count].copy(this.tempWorldPos);
@@ -168,11 +230,11 @@ vCausticsWorldPos = causticsWp.xyz;`;
   } // Update
 
   public Dispose(): void {
-    if (this.attachedMaterial) {
-      this.attachedMaterial.onBeforeCompile = () => {};
-      this.attachedMaterial.needsUpdate = true;
-      this.attachedMaterial = null;
+    for (const material of this.attachedMaterials) {
+      material.needsUpdate = true;
     }
+    this.attachedMaterials.clear();
+    this.strengthFilter = null;
   } // Dispose
 
   protected getUniforms(): CausticsUniforms {

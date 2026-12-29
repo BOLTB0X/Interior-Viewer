@@ -44,9 +44,12 @@ room.create(scene, {
 
 const glassCaustics = new GlassCaustics({ materialManager });
 const floorMesh = room.GetFloorMesh();
-if (floorMesh) glassCaustics.AttachToFloor(floorMesh);
+if (floorMesh) {
+  glassCaustics.AttachToFloor(floorMesh);
+}
 if (blueGlass) glassCaustics.AttachToGlassMaterial(blueGlass);
 if (clearGlass) glassCaustics.AttachToGlassMaterial(clearGlass);
+glassCaustics.AttachToSceneReceivers([], [scene]);
 
 // Lighting
 const ambientLight = new THREE.HemisphereLight(0xffffff, 0x444444, 2.0);
@@ -304,8 +307,10 @@ const startTime = performance.now();
 sceneManager.setBeforeRender(() => {
   syncSceneIcons();
   materialManager.updateShaderGlobals(sceneManager.getCamera());
+
   const sceneObjects = objectManager.getObjects().map((item) => item.object);
   glassCaustics.AttachToGlasses(sceneObjects);
+  glassCaustics.AttachToSceneReceivers(sceneObjects, [scene]);
   glassCaustics.UpdateGlasses(
     (performance.now() - startTime) * 0.001,
     directionalLight,

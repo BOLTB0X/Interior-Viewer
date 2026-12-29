@@ -197,12 +197,13 @@ export class MaterialManager {
         roughness: preset.roughness,
         metalness: preset.metalness,
         envMapIntensity: preset.envMapIntensity,
+        causticsStrength: preset.causticsStrength,
       };
       entry.savedSettings = { ...settings };
       this.applySettings(entry, settings);
       physical.needsUpdate = true;
     }
-  }
+  } // createGlassPresets
 
   public getDefaultMaterialForType(type: string): SceneMaterial | undefined {
     const id = this.typeDefaultIds.get(type) ?? this.defaultMaterialId;
@@ -656,4 +657,13 @@ export class MaterialManager {
     }
     material.needsUpdate = true;
   } // applyMap
+
+  public isGlassMaterial(material: THREE.Material): boolean {
+    if (!(material instanceof THREE.MeshPhysicalMaterial)) return false;
+    const entry = this.getMaterialByThreeMaterial(material);
+    const name = entry?.name ?? material.name;
+    const isNamedGlass = name === "Glass Clear" || name === "Blue Glass";
+    const strength = entry?.savedSettings.causticsStrength ?? 0;
+    return isNamedGlass || material.transmission > 0.2 || strength > 0;
+  } // isGlassMaterial
 }

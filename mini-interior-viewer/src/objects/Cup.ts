@@ -22,7 +22,6 @@ export interface CupLiquidState {
 }
 
 export class Cup {
-  private group: THREE.Group | null = null;
   private bodyGeometry: THREE.LatheGeometry | null = null;
   private handleGeometry: THREE.TubeGeometry | null = null;
   private liquidGeometry: THREE.CylinderGeometry | null = null;

@@ -21,6 +21,7 @@ interface MaterialLookup {
     | { name: string; savedSettings?: { causticsStrength?: number } }
     | undefined;
   getCausticsStrength?(mat: THREE.Material): number;
+  isGlassMaterial?(mat: THREE.Material): boolean;
 }
 
 interface GlassCausticsOptions {
@@ -33,7 +34,7 @@ const MAX_PROXY_POOL = 16;
 export class GlassCaustics extends CupCaustics {
   private readonly materialManager?: MaterialLookup;
   private readonly glassNames: Set<string>;
-  private readonly attachedMaterials = new WeakSet<THREE.Material>();
+  private readonly attachedGlassMaterials = new WeakSet<THREE.Material>();
   private readonly box = new THREE.Box3();
   private readonly sphere = new THREE.Sphere();
   private readonly tempBlendColor = new THREE.Color();
@@ -56,6 +57,7 @@ export class GlassCaustics extends CupCaustics {
         causticsStrength: 0,
       };
       const proxy = new THREE.Object3D();
+      proxy.userData.isGlassCausticsProxy = true;
       proxy.userData.cupController = {
         GetLiquidState: () => state,
         GetEffectiveCausticsStrength: () => this.proxyStrengths[i] ?? 0,
@@ -65,6 +67,11 @@ export class GlassCaustics extends CupCaustics {
       this.proxyStrengths.push(0);
       this.proxyPool.push(proxy);
     }
+
+    this.SetStrengthFilter((obj, strength) => {
+      if (obj.userData.isGlassCausticsProxy) return strength;
+      return this.findShellGlassMaterial(obj) ? strength : 0;
+    });
   } // constructor
 
   public AttachToGlassMaterial(material: THREE.Material): void {
@@ -74,8 +81,8 @@ export class GlassCaustics extends CupCaustics {
     ) {
       return;
     }
-    if (this.attachedMaterials.has(material)) return;
-    this.attachedMaterials.add(material);
+    if (this.attachedGlassMaterials.has(material)) return;
+    this.attachedGlassMaterials.add(material);
 
     const uniforms = this.getUniforms();
     const prevKey = material.customProgramCacheKey?.bind(material);
@@ -97,23 +104,33 @@ export class GlassCaustics extends CupCaustics {
         shader.vertexShader = shader.vertexShader
           .replace(
             "#include <common>",
-            "#include <common>\nvarying vec3 vCausticsWorldPos;",
+            `#include <common>
+varying vec3 vCausticsWorldPos;
+varying vec3 vCausticsWorldNormal;`,
           )
           .replace(
             "#include <worldpos_vertex>",
             `#include <worldpos_vertex>
 vec4 gCausticsWp = vec4(transformed, 1.0);
+vec3 gCausticsWn = objectNormal;
 #ifdef USE_INSTANCING
   gCausticsWp = instanceMatrix * gCausticsWp;
+  #ifdef USE_INSTANCING_N
+    gCausticsWn = mat3(instanceMatrix) * gCausticsWn;
+  #endif
 #endif
 gCausticsWp = modelMatrix * gCausticsWp;
-vCausticsWorldPos = gCausticsWp.xyz;`,
+vCausticsWorldPos = gCausticsWp.xyz;
+vCausticsWorldNormal = normalize(mat3(modelMatrix) * gCausticsWn);`,
           );
       }
 
       if (!shader.fragmentShader.includes("applyGlassCausticsCupBleed")) {
         shader.fragmentShader = shader.fragmentShader
-          .replace("void main() {", `${glassCausticsFragChunk}\nvoid main() {`)
+          .replace(
+            "#include <common>",
+            `#include <common>\n${glassCausticsFragChunk}`,
+          )
           .replace(
             "#include <dithering_fragment>",
             "applyGlassCausticsCupBleed();\n#include <dithering_fragment>",
@@ -141,6 +158,28 @@ vCausticsWorldPos = gCausticsWp.xyz;`,
     }
   } // AttachToGlasses
 
+  public AttachToSceneReceivers(
+    objects: THREE.Object3D[],
+    extraRoots: THREE.Object3D[] = [],
+  ): void {
+    const roots = [...extraRoots, ...objects];
+    for (const root of roots) {
+      root.traverse((child) => {
+        if (!(child instanceof THREE.Mesh)) return;
+        if (!child.receiveShadow) return;
+
+        const mats = Array.isArray(child.material)
+          ? child.material
+          : [child.material];
+        for (const mat of mats) {
+          if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+          if (this.isGlassMaterial(mat)) continue;
+          this.AttachToReceiverMaterial(mat);
+        }
+      });
+    }
+  } // AttachToSceneReceivers
+
   public UpdateGlasses(
     elapsedTime: number,
     directionalLight: THREE.DirectionalLight,
@@ -164,12 +203,9 @@ vCausticsWorldPos = gCausticsWp.xyz;`,
         typeof controller.GetEffectiveCausticsStrength === "function";
 
       if (hasCupController) {
-        if (shellStrength <= 0) {
-          this.activeSources.push(obj);
-          continue;
-        }
-
+        if (!shellGlass || shellStrength <= 0) continue;
         if (poolIdx >= MAX_PROXY_POOL) continue;
+
         const liquidState = controller.GetLiquidState!();
         const liquidStrength = controller.GetEffectiveCausticsStrength!();
         const combinedStrength = shellStrength * 0.6 + liquidStrength;
@@ -183,7 +219,7 @@ vCausticsWorldPos = gCausticsWp.xyz;`,
         proxyState.liquidIor = liquidState.liquidIor;
         proxyState.liquidColor = this.blendColorHex(
           liquidState.liquidColor,
-          shellGlass!.color,
+          shellGlass.color,
           liquidState.fillLevel > 0.005 ? 0.18 : 0.85,
         );
         proxyState.causticsStrength = combinedStrength;
@@ -220,6 +256,9 @@ vCausticsWorldPos = gCausticsWp.xyz;`,
   } // UpdateGlasses
 
   private isGlassMaterial(mat: THREE.Material): boolean {
+    if (typeof this.materialManager?.isGlassMaterial === "function") {
+      return this.materialManager.isGlassMaterial(mat);
+    }
     if (!(mat instanceof THREE.MeshPhysicalMaterial)) return false;
 
     const entry = this.materialManager?.getMaterialByThreeMaterial(mat);

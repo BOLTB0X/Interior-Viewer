@@ -4,25 +4,52 @@ import "./css/hierarchyPanel.css";
 import * as THREE from "three";
 
 import { SceneManager } from "./core/SceneManager";
-import { Room } from "./objects/Room";
-import { ObjectManager } from "./objects/ObjectManager";
-
+// Editor Panels
 import { HierarchyPanel } from "./editor/HierarchyPanel";
 import { InspectorPanel } from "./editor/InspectorPanel";
+// Types
 import type { SceneObject } from "./objects/SceneObject";
+import { Room } from "./objects/Room";
+import { ObjectManager } from "./objects/ObjectManager";
+// Materials
 import { MaterialManager } from "./materials/MaterialManager";
 import { MaterialInspector } from "./materials/MaterialInspector";
+// Assets
 import ambientLightIconUrl from "./assets/ambientLight.png";
 import directionalLightIconUrl from "./assets/directionalLight.png";
 import cameraIconUrl from "./assets/camera.png";
+// effects
+import { GlassCaustics } from "./effects/GlassCaustics";
 
 // Initialize Scene
 const sceneManager = new SceneManager();
 const scene = sceneManager.getScene();
+const materialManager = new MaterialManager();
+const objectManager = new ObjectManager(scene, materialManager);
 
 // Create Room
 const room = new Room();
-room.create(scene);
+//room.create(scene);
+const blueGlass = materialManager
+  .getMaterials()
+  .find((m) => m.name === "Blue Glass")?.material;
+const clearGlass = materialManager
+  .getMaterials()
+  .find((m) => m.name === "Glass Clear")?.material;
+
+room.create(scene, {
+  left: blueGlass,
+  back: clearGlass,
+});
+
+const glassCaustics = new GlassCaustics({ materialManager });
+const floorMesh = room.GetFloorMesh();
+if (floorMesh) {
+  glassCaustics.AttachToFloor(floorMesh);
+}
+if (blueGlass) glassCaustics.AttachToGlassMaterial(blueGlass);
+if (clearGlass) glassCaustics.AttachToGlassMaterial(clearGlass);
+glassCaustics.AttachToSceneReceivers([], [scene]);
 
 // Lighting
 const ambientLight = new THREE.HemisphereLight(0xffffff, 0x444444, 2.0);
@@ -65,10 +92,6 @@ const cameraIcon = createSceneIcon(
   sceneManager.getCamera(),
   0.75,
 );
-
-// Object Manager
-const objectManager = new ObjectManager(scene);
-const materialManager = new MaterialManager();
 
 objectManager.registerObject(
   ambientLight,
@@ -280,9 +303,19 @@ const syncSceneIcons = (): void => {
 };
 
 syncSceneIcons();
+const startTime = performance.now();
 sceneManager.setBeforeRender(() => {
   syncSceneIcons();
   materialManager.updateShaderGlobals(sceneManager.getCamera());
+
+  const sceneObjects = objectManager.getObjects().map((item) => item.object);
+  glassCaustics.AttachToGlasses(sceneObjects);
+  glassCaustics.AttachToSceneReceivers(sceneObjects, [scene]);
+  glassCaustics.UpdateGlasses(
+    (performance.now() - startTime) * 0.001,
+    directionalLight,
+    sceneObjects,
+  );
 });
 
 // Debug

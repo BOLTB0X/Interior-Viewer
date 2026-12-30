@@ -5,6 +5,20 @@ import type { SceneObject } from "../objects/SceneObject";
 import { MaterialManager } from "../materials/MaterialManager";
 import { addMaterialPropertyControls } from "../materials/MaterialControls";
 
+interface CupLiquidState {
+  fillLevel: number;
+  liquidColor: string;
+  liquidIor: number;
+  causticsStrength: number;
+}
+
+interface CupControllerHandle {
+  SetFillLevel(level: number): void;
+  SetLiquidColor(color: THREE.ColorRepresentation): void;
+  SetLiquidState(partial: Partial<CupLiquidState>): void;
+  GetLiquidState(): CupLiquidState;
+}
+
 export class InspectorPanel {
   private container: HTMLElement;
   private gui: GUI | null = null;
@@ -34,7 +48,7 @@ export class InspectorPanel {
     });
 
     this.container.appendChild(this.closeButton);
-  }
+  } // constructor
 
   // 편집 대상만 변경
   public select(sceneObject: SceneObject | null): void {
@@ -48,7 +62,7 @@ export class InspectorPanel {
     if (this.isVisible) {
       this.render();
     }
-  }
+  } // select
 
   // Inspector 열기
   public open(): void {
@@ -56,7 +70,7 @@ export class InspectorPanel {
 
     this.isVisible = true;
     this.render();
-  }
+  } // open
 
   // Inspector 닫기
   public close(): void {
@@ -66,7 +80,25 @@ export class InspectorPanel {
     this.gui = null;
 
     this.container.classList.remove("is-visible");
-  }
+  } // close
+
+  private getCupController(
+    object: THREE.Object3D,
+  ): CupControllerHandle | undefined {
+    const candidate = object.userData.cupController as
+      | Partial<CupControllerHandle>
+      | undefined;
+    if (
+      candidate &&
+      typeof candidate.SetFillLevel === "function" &&
+      typeof candidate.SetLiquidColor === "function" &&
+      typeof candidate.SetLiquidState === "function" &&
+      typeof candidate.GetLiquidState === "function"
+    ) {
+      return candidate as CupControllerHandle;
+    }
+    return undefined;
+  } // getCupController
 
   public render(): void {
     this.gui?.destroy();
@@ -202,6 +234,41 @@ export class InspectorPanel {
         .onChange((value: number) => {
           object.scale.z = value;
         });
+
+      const cupController = this.getCupController(object);
+      if (cupController) {
+        const liquidState = cupController.GetLiquidState();
+        const liquidFolder = this.gui.addFolder("Liquid");
+        liquidFolder.open();
+
+        liquidFolder
+          .add(liquidState, "fillLevel", 0, 1, 0.01)
+          .name("Fill Level")
+          .onChange((value: number) => {
+            cupController.SetFillLevel(value);
+          });
+
+        liquidFolder
+          .addColor(liquidState, "liquidColor")
+          .name("Liquid Color")
+          .onChange((value: string) => {
+            cupController.SetLiquidColor(value);
+          });
+
+        liquidFolder
+          .add(liquidState, "liquidIor", 1.0, 2.5, 0.001)
+          .name("Liquid IOR")
+          .onChange((value: number) => {
+            cupController.SetLiquidState({ liquidIor: value });
+          });
+
+        liquidFolder
+          .add(liquidState, "causticsStrength", 0, 2, 0.01)
+          .name("Caustics Strength")
+          .onChange((value: number) => {
+            cupController.SetLiquidState({ causticsStrength: value });
+          });
+      }
 
       if (this.materialManager) {
         const materials = this.materialManager.getMaterials();
@@ -463,7 +530,7 @@ export class InspectorPanel {
         "reset",
       )
       .name("Reset");
-  }
+  } // render
 
   private resetSelectedObject(): void {
     if (!this.sceneObject) return;
@@ -474,6 +541,14 @@ export class InspectorPanel {
       object.position.set(0, 0, 0);
       object.rotation.set(0, 0, 0);
       object.scale.set(1, 1, 1);
+
+      const cupController = this.getCupController(object);
+      cupController?.SetLiquidState({
+        fillLevel: 0,
+        liquidColor: "#e07a5f",
+        liquidIor: 1.333,
+        causticsStrength: 0.65,
+      });
     }
 
     if (object instanceof THREE.PerspectiveCamera) {
@@ -501,7 +576,7 @@ export class InspectorPanel {
     }
 
     this.render();
-  }
+  } // resetSelectedObject
 
   private getMaterials(): THREE.Material[] {
     const materials: THREE.Material[] = [];
@@ -521,5 +596,5 @@ export class InspectorPanel {
     });
 
     return materials;
-  }
+  } // getMaterials
 }

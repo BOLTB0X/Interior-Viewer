@@ -42,6 +42,9 @@
 }
 
 .unity-hierarchy-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   height: 44px;
   padding: 8px 12px;
   color: #e5e5e5;
@@ -49,6 +52,21 @@
   border-bottom: 1px solid #3a3a3a;
   font-size: 22px;
   font-weight: 500;
+  box-sizing: border-box;
+}
+
+.unity-collapse-button {
+  flex: 0 0 auto;
+  margin-left: auto;
+  width: 28px;
+  height: 28px;
+  border: 1px solid #555;
+  border-radius: 4px;
+  background: #323232;
+  color: #f2f2f2;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
 }
 
 .unity-folder-row,

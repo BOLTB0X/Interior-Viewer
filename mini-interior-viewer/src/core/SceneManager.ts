@@ -14,6 +14,11 @@ export class SceneManager {
   private environmentTexture: THREE.Texture | null = null;
   private environmentEnabled = true;
   private beforeRender?: () => void;
+  private renderHandler?: (
+    renderer: THREE.WebGLRenderer,
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+  ) => void;
 
   constructor() {
     // 1. Scene
@@ -82,7 +87,17 @@ export class SceneManager {
 
   public setBeforeRender(callback: () => void): void {
     this.beforeRender = callback;
-  }
+  } // setBeforeRender
+
+  public setRenderHandler(
+    handler?: (
+      renderer: THREE.WebGLRenderer,
+      scene: THREE.Scene,
+      camera: THREE.PerspectiveCamera,
+    ) => void,
+  ): void {
+    this.renderHandler = handler;
+  } // setRenderHandler
 
   public SetEnvironmentEnabled(enabled: boolean): void {
     this.environmentEnabled = enabled;
@@ -113,6 +128,10 @@ export class SceneManager {
     this.controls.update();
     this.beforeRender?.();
 
-    this.renderer.render(this.scene, this.camera);
+    if (this.renderHandler) {
+      this.renderHandler(this.renderer, this.scene, this.camera);
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }; // animate
 }

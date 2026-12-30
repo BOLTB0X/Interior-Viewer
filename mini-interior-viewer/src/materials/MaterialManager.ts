@@ -27,6 +27,8 @@ export interface MaterialSettings {
   roughness: number;
   envMapIntensity: number;
   causticsStrength: number;
+  emissive?: string;
+  emissiveIntensity?: number;
   texturePath: string | null;
   textureAssetName: string | null;
   metallicMapPath: string | null;
@@ -57,12 +59,14 @@ export class MaterialManager {
   private textureLoader = new THREE.TextureLoader();
   private typeDefaultIds = new Map<string, string>();
   private defaultMaterialId: string;
+  private lampBulbMaterialId: string | null = null;
   private boxOverrides = new Map<string, Set<THREE.MeshPhysicalMaterial>>();
 
   constructor() {
     this.defaultMaterialId = this.createMaterial("Default").id;
     this.createObjectDefaultPresets();
     this.createLitPresets();
+    this.createLampBulbPreset();
     this.createGlassPresets();
   } // constructor
 
@@ -231,6 +235,9 @@ export class MaterialManager {
       { name: "Bricks Lit", folder: "Bricks050" },
       { name: "Metal Lit", folder: "Metal049A" },
       { name: "Grass Lit", folder: "Grass004" },
+      { name: "Plaster Lit", folder: "Plaster004" },
+      { name: "Wood2 Lit", folder: "Wood096" },
+      { name: "Wood3 Lit", folder: "Wood028" },
     ];
 
     for (const preset of presets) {
@@ -614,6 +621,15 @@ export class MaterialManager {
       override.displacementScale = 0;
       override.needsUpdate = true;
     }
+
+    if (material instanceof THREE.MeshStandardMaterial) {
+      if (settings.emissive !== undefined) {
+        material.emissive.set(settings.emissive);
+      }
+      if (settings.emissiveIntensity !== undefined) {
+        material.emissiveIntensity = settings.emissiveIntensity;
+      }
+    }
   } // applySettings
 
   private applyMap(
@@ -666,4 +682,42 @@ export class MaterialManager {
     const strength = entry?.savedSettings.causticsStrength ?? 0;
     return isNamedGlass || material.transmission > 0.2 || strength > 0;
   } // isGlassMaterial
+
+  public getLampBulbMaterial(): SceneMaterial | undefined {
+    return this.lampBulbMaterialId
+      ? this.materials.get(this.lampBulbMaterialId)
+      : undefined;
+  } // getLampBulbMaterial
+
+  private createLampBulbPreset(): void {
+    const name = "Lamp Bulb";
+    const sceneMaterial = this.createMaterial(name, "Lit");
+    const physical = sceneMaterial.material as THREE.MeshPhysicalMaterial;
+
+    physical.transparent = true;
+    physical.opacity = 0.92;
+    physical.transmission = 0.35;
+    physical.ior = 1.48;
+    physical.thickness = 0.06;
+    physical.clearcoat = 0.4;
+    physical.clearcoatRoughness = 0.12;
+
+    const settings: MaterialSettings = {
+      ...sceneMaterial.savedSettings,
+      name,
+      shader: "Lit",
+      color: "#fff1d6",
+      metalness: 0.0,
+      roughness: 0.15,
+      envMapIntensity: 1.2,
+      causticsStrength: 0,
+      emissive: "#ffb36b",
+      emissiveIntensity: 2.5,
+    };
+
+    sceneMaterial.savedSettings = { ...settings };
+    this.applySettings(sceneMaterial, settings);
+    physical.needsUpdate = true;
+    this.lampBulbMaterialId = sceneMaterial.id;
+  } // createLampBulbPreset
 }

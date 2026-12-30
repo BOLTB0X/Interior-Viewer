@@ -11,17 +11,33 @@ export interface WindowSlotConfig {
   frameDepth: number;
 }
 
+export interface RoomMaterials {
+  floor?: THREE.Material;
+  wall?: THREE.Material;
+  frame?: THREE.Material;
+}
+
+export interface RoomCreateOptions {
+  glass?: Partial<Record<WindowSide, THREE.Material>>;
+  materials?: RoomMaterials;
+  floorTilePerMeter?: number;
+  wallTilePerMeter?: number;
+}
+
 export interface RoomWindowHandles {
   side: WindowSide;
   group: THREE.Group;
   glassMesh: THREE.Mesh;
-  frameMaterial: THREE.MeshStandardMaterial;
+  frameMaterial: THREE.Material;
 }
 
 export class Room {
   private roomGroup = new THREE.Group();
   private windows = new Map<WindowSide, RoomWindowHandles>();
   private defaultGlassMaterial: THREE.MeshPhysicalMaterial;
+  private fallbackFloorMaterial: THREE.MeshStandardMaterial;
+  private fallbackWallMaterial: THREE.MeshStandardMaterial;
+  private fallbackFrameMaterial: THREE.MeshStandardMaterial;
   private floorMesh: THREE.Mesh | null = null;
 
   private readonly defaultConfig: WindowSlotConfig = {
@@ -46,44 +62,67 @@ export class Room {
       opacity: 0.72,
       side: THREE.DoubleSide,
     });
-  } // constructor
 
-  public create(
-    scene: THREE.Scene,
-    glassMaterials?: Partial<Record<WindowSide, THREE.Material>>,
-  ): void {
-    this.roomGroup.clear();
-    this.windows.clear();
-
-    const floorGeometry = new THREE.PlaneGeometry(10, 10);
-    const floorMaterial = new THREE.MeshStandardMaterial({
+    this.fallbackFloorMaterial = new THREE.MeshStandardMaterial({
+      name: "FallbackRoomFloor",
       color: 0x8b7355,
       roughness: 0.8,
     });
-    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.floorMesh = floor;
-    this.roomGroup.add(floor);
 
-    const wallMaterial = new THREE.MeshStandardMaterial({
+    this.fallbackWallMaterial = new THREE.MeshStandardMaterial({
+      name: "FallbackRoomWall",
       color: 0xdedede,
       roughness: 0.9,
     });
 
-    const frameMaterial = new THREE.MeshStandardMaterial({
+    this.fallbackFrameMaterial = new THREE.MeshStandardMaterial({
+      name: "FallbackWindowFrame",
       color: 0x2a2d34,
       roughness: 0.55,
       metalness: 0.25,
     });
+  } // constructor
+
+  public create(
+    scene: THREE.Scene,
+    glassOrOptions?:
+      | Partial<Record<WindowSide, THREE.Material>>
+      | RoomCreateOptions,
+  ): void {
+    const options: RoomCreateOptions =
+      this.normalizeCreateOptions(glassOrOptions);
+
+    this.disposeOwnedGeometries();
+    this.roomGroup.clear();
+    this.windows.clear();
+    this.floorMesh = null;
+
+    const floorTilePerMeter = options.floorTilePerMeter ?? 0.45;
+    const wallTilePerMeter = options.wallTilePerMeter ?? 0.45;
+
+    const floorMaterial =
+      options.materials?.floor ?? this.fallbackFloorMaterial;
+    const wallMaterial = options.materials?.wall ?? this.fallbackWallMaterial;
+    const frameMaterial =
+      options.materials?.frame ?? this.fallbackFrameMaterial;
+
+    const floorGeometry = new THREE.PlaneGeometry(10, 10);
+    this.scaleGeometryUv(floorGeometry, 10, 10, floorTilePerMeter);
+    const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+    floor.name = "RoomFloor";
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    this.floorMesh = floor;
+    this.roomGroup.add(floor);
 
     // Back Wall (z = -5, width = 10, height = 5) with window
     const backWallGroup = this.BuildWallWithWindow(
       "back",
       wallMaterial,
       frameMaterial,
-      glassMaterials?.back ?? this.defaultGlassMaterial,
+      options.glass?.back ?? this.defaultGlassMaterial,
       this.defaultConfig,
+      wallTilePerMeter,
     );
     backWallGroup.position.set(0, 0, -5);
     this.roomGroup.add(backWallGroup);
@@ -93,15 +132,55 @@ export class Room {
       "left",
       wallMaterial,
       frameMaterial,
-      glassMaterials?.left ?? this.defaultGlassMaterial,
+      options.glass?.left ?? this.defaultGlassMaterial,
       this.defaultConfig,
+      wallTilePerMeter,
     );
     leftWallGroup.position.set(-5, 0, 0);
     leftWallGroup.rotation.y = Math.PI / 2;
     this.roomGroup.add(leftWallGroup);
 
-    scene.add(this.roomGroup);
+    if (!this.roomGroup.parent) {
+      scene.add(this.roomGroup);
+    }
   } // create
+
+  public SetRoomMaterials(materials: RoomMaterials): void {
+    if (materials.floor && this.floorMesh) {
+      this.floorMesh.material = materials.floor;
+      materials.floor.needsUpdate = true;
+    }
+
+    if (materials.wall) {
+      for (const side of ["back", "left"] as const) {
+        const wallGroup = this.roomGroup.getObjectByName(`RoomWall_${side}`);
+        wallGroup?.traverse((child) => {
+          if (
+            child instanceof THREE.Mesh &&
+            child.userData.roomPart === "wall"
+          ) {
+            child.material = materials.wall!;
+          }
+        });
+      }
+      materials.wall.needsUpdate = true;
+    }
+
+    if (materials.frame) {
+      for (const handle of this.windows.values()) {
+        handle.frameMaterial = materials.frame;
+        handle.group.traverse((child) => {
+          if (
+            child instanceof THREE.Mesh &&
+            child.userData.roomPart === "frame"
+          ) {
+            child.material = materials.frame!;
+          }
+        });
+      }
+      materials.frame.needsUpdate = true;
+    }
+  } // SetRoomMaterials
 
   public SetWindowGlassMaterial(
     side: WindowSide,
@@ -130,12 +209,63 @@ export class Room {
     return this.floorMesh;
   } // GetFloorMesh
 
+  public dispose(): void {
+    this.disposeOwnedGeometries();
+    this.roomGroup.clear();
+    this.windows.clear();
+    this.floorMesh = null;
+
+    this.defaultGlassMaterial.dispose();
+    this.fallbackFloorMaterial.dispose();
+    this.fallbackWallMaterial.dispose();
+    this.fallbackFrameMaterial.dispose();
+  } // dispose
+
+  private normalizeCreateOptions(
+    glassOrOptions?:
+      | Partial<Record<WindowSide, THREE.Material>>
+      | RoomCreateOptions,
+  ): RoomCreateOptions {
+    if (!glassOrOptions) return {};
+    if ("glass" in glassOrOptions || "materials" in glassOrOptions) {
+      return glassOrOptions as RoomCreateOptions;
+    }
+    return {
+      glass: glassOrOptions as Partial<Record<WindowSide, THREE.Material>>,
+    };
+  } // normalizeCreateOptions
+
+  private scaleGeometryUv(
+    geometry: THREE.BufferGeometry,
+    width: number,
+    height: number,
+    tilePerMeter: number,
+  ): void {
+    const uv = geometry.getAttribute("uv");
+    if (!uv) return;
+    const scaleX = Math.max(width * tilePerMeter, 0.001);
+    const scaleY = Math.max(height * tilePerMeter, 0.001);
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, uv.getX(i) * scaleX, uv.getY(i) * scaleY);
+    }
+    uv.needsUpdate = true;
+  } // scaleGeometryUv
+
+  private disposeOwnedGeometries(): void {
+    this.roomGroup.traverse((child) => {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+      }
+    });
+  } // disposeOwnedGeometries
+
   private BuildWallWithWindow(
     side: WindowSide,
     wallMaterial: THREE.Material,
-    frameMaterial: THREE.MeshStandardMaterial,
+    frameMaterial: THREE.Material,
     glassMaterial: THREE.Material,
     cfg: WindowSlotConfig,
+    wallTilePerMeter: number,
   ): THREE.Group {
     const wallWidth = 10;
     const wallHeight = 5;
@@ -156,7 +286,10 @@ export class Room {
       z = 0,
     ): void => {
       if (w <= 0.001 || h <= 0.001) return;
-      const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, h), wallMaterial);
+      const geometry = new THREE.PlaneGeometry(w, h);
+      this.scaleGeometryUv(geometry, w, h, wallTilePerMeter);
+      const mesh = new THREE.Mesh(geometry, wallMaterial);
+      mesh.userData.roomPart = "wall";
       mesh.position.set(x, y, z);
       mesh.receiveShadow = true;
       group.add(mesh);
@@ -186,7 +319,7 @@ export class Room {
       winBottom + sideHeight * 0.5,
     );
 
-    // window frame (outer border + cross mullions)
+    // Window frame (outer border + cross mullions)
     const frameGroup = new THREE.Group();
     frameGroup.name = `WindowFrame_${side}`;
 
@@ -198,6 +331,7 @@ export class Room {
       y: number,
     ): void => {
       const bar = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), frameMaterial);
+      bar.userData.roomPart = "frame";
       bar.position.set(x, y, 0);
       bar.castShadow = true;
       bar.receiveShadow = true;
@@ -219,12 +353,13 @@ export class Room {
 
     group.add(frameGroup);
 
-    // 5. Glass slot (swappable material from outside)
+    // Glass slot (swappable material from outside)
     const glassMesh = new THREE.Mesh(
       new THREE.PlaneGeometry(cfg.width, cfg.height),
       glassMaterial,
     );
     glassMesh.name = `WindowGlass_${side}`;
+    glassMesh.userData.roomPart = "glass";
     glassMesh.position.set(cfg.centerOffset, cy, 0);
     group.add(glassMesh);
 

@@ -22,6 +22,7 @@ export interface CupLiquidState {
 }
 
 export class Cup {
+  private group: THREE.Group | null = null;
   private bodyGeometry: THREE.LatheGeometry | null = null;
   private handleGeometry: THREE.TubeGeometry | null = null;
   private liquidGeometry: THREE.CylinderGeometry | null = null;
@@ -136,7 +137,7 @@ export class Cup {
 
     const liquidMesh = new THREE.Mesh(liquidGeometry, liquidMaterial);
     liquidMesh.name = "CupLiquid";
-    liquidMesh.userData.keepOwnMaterial = true;
+
     liquidMesh.castShadow = false;
     liquidMesh.receiveShadow = false;
     this.liquidMesh = liquidMesh;

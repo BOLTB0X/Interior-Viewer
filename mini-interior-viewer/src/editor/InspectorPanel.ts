@@ -2,6 +2,7 @@ import GUI from "lil-gui";
 import * as THREE from "three";
 
 import type { SceneObject } from "../objects/SceneObject";
+import { ObjectManager } from "../objects/ObjectManager";
 import { MaterialManager } from "../materials/MaterialManager";
 import { addMaterialPropertyControls } from "../materials/MaterialControls";
 
@@ -19,6 +20,11 @@ interface CupControllerHandle {
   GetLiquidState(): CupLiquidState;
 }
 
+interface LampControllerHandle {
+  SyncBulbWithLight(): void;
+  SetEnabled?(enabled: boolean): void;
+}
+
 export class InspectorPanel {
   private container: HTMLElement;
   private gui: GUI | null = null;
@@ -26,6 +32,7 @@ export class InspectorPanel {
   private isVisible = false;
   private onRename?: (sceneObject: SceneObject, name: string) => boolean;
   private materialManager: MaterialManager | null;
+  private objectManager: ObjectManager | null;
 
   private closeButton: HTMLButtonElement;
 
@@ -33,10 +40,12 @@ export class InspectorPanel {
     container: HTMLElement,
     onRename?: (sceneObject: SceneObject, name: string) => boolean,
     materialManager?: MaterialManager,
+    objectManager?: ObjectManager,
   ) {
     this.container = container;
     this.onRename = onRename;
     this.materialManager = materialManager ?? null;
+    this.objectManager = objectManager ?? null;
 
     this.closeButton = document.createElement("button");
     this.closeButton.className = "inspector-close";
@@ -454,12 +463,38 @@ export class InspectorPanel {
         .name("Light Color")
         .onChange((value: string) => {
           object.color.set(value);
+          if (object instanceof THREE.PointLight) {
+            this.syncLinkedLampBulb(object);
+          }
         });
       this.gui
         .add(lightState, "intensity", 0)
         .name("Intensity")
         .onChange((value: number) => {
           object.intensity = value;
+          if (object instanceof THREE.PointLight) {
+            this.syncLinkedLampBulb(object);
+          }
+        });
+    }
+
+    if (object instanceof THREE.PointLight) {
+      const pointState = {
+        distance: object.distance,
+        decay: object.decay,
+      };
+
+      this.gui
+        .add(pointState, "distance", 0, 50, 0.1)
+        .name("Distance")
+        .onChange((value: number) => {
+          object.distance = value;
+        });
+      this.gui
+        .add(pointState, "decay", 0, 4, 0.05)
+        .name("Decay")
+        .onChange((value: number) => {
+          object.decay = value;
         });
     }
 
@@ -575,6 +610,15 @@ export class InspectorPanel {
       object.intensity = 2;
     }
 
+    if (object instanceof THREE.PointLight) {
+      object.position.set(0, 0.66, 0);
+      object.rotation.set(0, 0, 0);
+      object.color.set(0xffb36b);
+      object.intensity = 22;
+      object.distance = 14;
+      object.decay = 2;
+    }
+
     this.render();
   } // resetSelectedObject
 
@@ -597,4 +641,23 @@ export class InspectorPanel {
 
     return materials;
   } // getMaterials
+
+  private syncLinkedLampBulb(object: THREE.Object3D): void {
+    const directController = object.userData.ownerLampController as
+      | Partial<LampControllerHandle>
+      | undefined;
+    if (typeof directController?.SyncBulbWithLight === "function") {
+      directController.SyncBulbWithLight();
+      return;
+    }
+
+    const ownerLampId = object.userData.ownerLampId as string | undefined;
+    if (!ownerLampId || !this.objectManager) return;
+
+    const ownerLamp = this.objectManager.getObject(ownerLampId);
+    const controller = ownerLamp?.object.userData.lampController as
+      | Partial<LampControllerHandle>
+      | undefined;
+    controller?.SyncBulbWithLight?.();
+  }
 }

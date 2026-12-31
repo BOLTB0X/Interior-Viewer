@@ -190,6 +190,7 @@ export class HierarchyPanel {
       { label: "Chair", type: "chair" },
       { label: "Desk", type: "desk" },
       { label: "Cup", type: "cup" },
+      { label: "Lamp", type: "lamp" },
     ];
 
     for (const option of options) {
@@ -313,7 +314,8 @@ export class HierarchyPanel {
     eye.title = sceneObject.object.visible ? "Hide" : "Show";
     eye.addEventListener("click", (event) => {
       event.stopPropagation();
-      sceneObject.object.visible = !sceneObject.object.visible;
+      const nextVisible = !sceneObject.object.visible;
+      this.setObjectVisibilitySynced(sceneObject, nextVisible);
       this.render();
     });
 
@@ -364,16 +366,20 @@ export class HierarchyPanel {
   private getIconUrl(sceneObject: SceneObject): string | null {
     if (sceneObject.type === "camera") return cameraIconUrl;
     if (sceneObject.type === "hemisphereLight") return ambientLightIconUrl;
-    if (sceneObject.type === "directionalLight") {
+    if (
+      sceneObject.type === "directionalLight" ||
+      sceneObject.type === "pointLight"
+    ) {
       return directionalLightIconUrl;
     }
     return null;
   } // getIconUrl
 
   private getObjectIcon(sceneObject: SceneObject): string {
+    if (sceneObject.type === "pointLight") return "✦";
     if (sceneObject.type === "sphere") return "●";
-    if (sceneObject.type === "chair") return "▥";
-    if (sceneObject.type === "desk") return "▤";
+    if (sceneObject.type === "chair") return "🪑";
+    if (sceneObject.type === "desk") return "┏━┓";
     return "◇";
   } // getObjectIcon
 
@@ -406,14 +412,29 @@ export class HierarchyPanel {
 
   private deleteObject(id: string): void {
     const sceneObject = this.objectManager.getObject(id);
+    const linkedLightId = sceneObject?.object.userData.linkedLightId as
+      | string
+      | undefined;
+
     if (sceneObject) this.deletedObjects.set(id, sceneObject);
+    if (linkedLightId) {
+      const linkedLight = this.objectManager.getObject(linkedLightId);
+      if (linkedLight) this.deletedObjects.set(linkedLightId, linkedLight);
+    }
+
     this.objectManager.removeObject(id);
 
-    if (this.movingId === id) {
+    if (
+      this.movingId === id ||
+      (linkedLightId && this.movingId === linkedLightId)
+    ) {
       this.movingId = null;
       if (sceneObject) this.onMoveEnd?.(sceneObject);
     }
-    if (this.selectedId === id) {
+    if (
+      this.selectedId === id ||
+      (linkedLightId && this.selectedId === linkedLightId)
+    ) {
       this.selectedId = null;
       this.onSelect?.(null);
     }
@@ -476,4 +497,39 @@ export class HierarchyPanel {
     row.append(icon, name, bake, eye);
     tree.appendChild(row);
   } // addEnvironmentRow
+
+  private setObjectVisibilitySynced(
+    sceneObject: SceneObject,
+    visible: boolean,
+  ): void {
+    sceneObject.object.visible = visible;
+
+    const lampController = sceneObject.object.userData.lampController as
+      | { SetEnabled?: (enabled: boolean) => void }
+      | undefined;
+    lampController?.SetEnabled?.(visible);
+
+    const linkedLightId = sceneObject.object.userData.linkedLightId as
+      | string
+      | undefined;
+    if (linkedLightId) {
+      const linkedLight = this.objectManager.getObject(linkedLightId);
+      if (linkedLight) {
+        linkedLight.object.visible = visible;
+      }
+    }
+
+    const ownerLampId = sceneObject.object.userData.ownerLampId as
+      | string
+      | undefined;
+    if (ownerLampId) {
+      const ownerLamp = this.objectManager.getObject(ownerLampId);
+      if (ownerLamp) {
+        const ownerController = ownerLamp.object.userData.lampController as
+          | { SetEnabled?: (enabled: boolean) => void }
+          | undefined;
+        ownerController?.SetEnabled?.(visible);
+      }
+    }
+  } // setObjectVisibilitySynced
 }

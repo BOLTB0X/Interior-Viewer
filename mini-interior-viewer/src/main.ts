@@ -311,10 +311,12 @@ sceneManager.setBeforeRender(() => {
   const sceneObjects = objectManager.getObjects().map((item) => item.object);
   glassCaustics.AttachToGlasses(sceneObjects);
   glassCaustics.AttachToSceneReceivers(sceneObjects, [scene]);
+
+  const elapsed = (performance.now() - startTime) * 0.001;
   glassCaustics.UpdateGlasses(
-    (performance.now() - startTime) * 0.001,
+    elapsed,
     directionalLight,
-    sceneObjects,
+    directionalLight.visible ? sceneObjects : [],
   );
 });
 

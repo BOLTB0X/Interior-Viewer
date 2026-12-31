@@ -10,4 +10,4 @@
 
 - [ambientLight, directionalLight icon: iconscout](https://iconscout.com/free-icon/free-ambient-light-icon_5574769)
 
-- [materials: Bricks050, Grass004, Metal049A, WoodFloor051 - ambientcg](https://ambientcg.com/list?sort=popular)
+- [materials: Bricks050, Grass004, Metal049A, WoodFloor051 ... - ambientcg](https://ambientcg.com/list?sort=popular)

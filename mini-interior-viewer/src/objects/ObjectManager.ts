@@ -19,10 +19,16 @@ export class ObjectManager {
   private scene: THREE.Scene;
   private objects: Map<string, SceneObject> = new Map();
   private materialManager: MaterialManager | null;
+  private onObjectAdded?: (object: THREE.Object3D) => void;
 
-  constructor(scene: THREE.Scene, materialManager?: MaterialManager) {
+  constructor(
+    scene: THREE.Scene,
+    materialManager?: MaterialManager,
+    onObjectAdded?: (object: THREE.Object3D) => void,
+  ) {
     this.scene = scene;
     this.materialManager = materialManager ?? null;
+    this.onObjectAdded = onObjectAdded;
   }
 
   public setMaterialManager(materialManager: MaterialManager): void {
@@ -64,6 +70,7 @@ export class ObjectManager {
       this.objects.set(id, lampEntry);
       this.objects.set(lightId, lightEntry);
       this.scene.add(lamp.group);
+      this.onObjectAdded?.(lamp.group);
 
       return lampEntry;
     }
@@ -101,6 +108,7 @@ export class ObjectManager {
 
     this.objects.set(id, sceneObject);
     this.scene.add(object);
+    this.onObjectAdded?.(object);
 
     return sceneObject;
   } // createObject

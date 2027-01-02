@@ -22,6 +22,7 @@ import cameraIconUrl from "./assets/camera.png";
 // effects
 import { GlassCaustics } from "./effects/GlassCaustics";
 import { PostProcessManager } from "./effects/PostProcessManager";
+import { EnvironmentPanel } from "./editor/EnvironmentPanel";
 
 // Initialize Scene
 const sceneManager = new SceneManager();
@@ -29,7 +30,18 @@ const renderer = sceneManager.getRenderer();
 const scene = sceneManager.getScene();
 const materialManager = new MaterialManager();
 const camera = sceneManager.getCamera();
-const objectManager = new ObjectManager(scene, materialManager);
+let environmentPanel: EnvironmentPanel | null = null;
+
+function requestSceneUpdate(): void {
+  sceneManager.RequestShadowUpdate();
+  if (environmentPanel?.IsAutoBakeEnabled()) bakeRoomEnvironment();
+}
+
+const objectManager = new ObjectManager(scene, materialManager, (object) => {
+  glassCaustics.AttachToGlasses([object]);
+  glassCaustics.AttachToSceneReceivers([object]);
+  requestSceneUpdate();
+});
 
 // Create Room
 const room = new Room();
@@ -67,7 +79,7 @@ scene.add(ambientLight);
 const directionalLight = new THREE.DirectionalLight(0xffffff, 3.0);
 directionalLight.position.set(3, 7, 4);
 directionalLight.castShadow = true;
-directionalLight.shadow.mapSize.set(2048, 2048);
+directionalLight.shadow.mapSize.set(1024, 1024);
 scene.add(directionalLight);
 
 const textureLoader = new THREE.TextureLoader();
@@ -144,6 +156,8 @@ const inspectorPanel = new InspectorPanel(
     return renamed;
   },
   materialManager,
+  undefined,
+  requestSceneUpdate,
 );
 
 const materialInspectorContainer = document.getElementById(
@@ -169,6 +183,11 @@ const postProcessPanel = new PostProcessPanel(
   postProcessManager,
 );
 
+const environmentContainer = document.getElementById("environment-panel");
+if (!environmentContainer) {
+  throw new Error("Environment panel element not found.");
+}
+
 const bakeRoomEnvironment = (): void => {
   const beforeUuid = scene.environment?.uuid;
   const baked = sceneManager.BakeEnvironment({
@@ -179,6 +198,11 @@ const bakeRoomEnvironment = (): void => {
   });
   console.log("[EnvBake]", beforeUuid, "->", baked.uuid);
 };
+
+environmentPanel = new EnvironmentPanel(
+  environmentContainer,
+  bakeRoomEnvironment,
+);
 
 const collectBakeExcludeObjects = (): THREE.Object3D[] => {
   const excludes: THREE.Object3D[] = [
@@ -233,6 +257,7 @@ const hierarchyPanel = new HierarchyPanel(
     selectedObject = object;
     materialInspector.close();
     postProcessPanel.Close();
+    environmentPanel?.Close();
     inspectorPanel.select(object);
     console.log("Selected Object:", selectedObject);
   },
@@ -243,15 +268,18 @@ const hierarchyPanel = new HierarchyPanel(
   () => {
     movingObject = null;
     sceneManager.setControlsEnabled(true);
+    requestSceneUpdate();
   },
   () => {
     materialInspector.close();
     postProcessPanel.Close();
+    environmentPanel?.Close();
     inspectorPanel.open();
   },
   (material) => {
     inspectorPanel.close();
     postProcessPanel.Close();
+    environmentPanel?.Close();
     materialInspector.open(material);
   },
   (enabled) => {
@@ -264,7 +292,21 @@ const hierarchyPanel = new HierarchyPanel(
     console.log("[PostProcess] open clicked");
     inspectorPanel.close();
     materialInspector.close();
+    environmentPanel?.Close();
     postProcessPanel.Open();
+  },
+  undefined,
+  requestSceneUpdate,
+  () => {
+    postProcessPanel.Close();
+    inspectorPanel.close();
+    materialInspector.close();
+    environmentPanel?.Open();
+  },
+  (enabled) => {
+    postProcessManager.ApplySettings({
+      blooms: { bloomEnabled: enabled },
+    });
   },
 );
 
@@ -339,11 +381,8 @@ sceneManager.setBeforeRender(() => {
   syncSceneIcons();
   materialManager.updateShaderGlobals(sceneManager.getCamera());
 
-  const sceneObjects = objectManager.getObjects().map((item) => item.object);
-  glassCaustics.AttachToGlasses(sceneObjects);
-  glassCaustics.AttachToSceneReceivers(sceneObjects, [scene]);
-
   const elapsed = (performance.now() - startTime) * 0.001;
+  const sceneObjects = objectManager.getObjects().map((item) => item.object);
   glassCaustics.UpdateGlasses(
     elapsed,
     directionalLight,

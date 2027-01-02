@@ -102,7 +102,7 @@ export class Lamp {
     this.light.name = "LampPointLight";
     this.light.position.copy(this.bulbMesh.position);
     this.light.castShadow = castShadow;
-    this.light.shadow.mapSize.set(1024, 1024);
+    this.light.shadow.mapSize.set(512, 512);
     this.light.shadow.bias = -0.0005;
     this.light.shadow.normalBias = 0.02;
     this.group.add(this.light);

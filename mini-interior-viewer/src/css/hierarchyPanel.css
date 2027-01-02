@@ -196,6 +196,22 @@
   object-fit: contain;
 }
 
+.unity-material-icon img {
+  width: 18px;
+  height: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.unity-material-icon {
+  width: 18px;
+  min-width: 18px;
+  height: 18px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: 50%;
+}
+
 .unity-item-name {
   flex: 1;
   min-width: 0;

@@ -59,15 +59,9 @@ export class PostProcessPanel {
     this.gui = new GUI({ container: this.container, title: "Post Process" });
     this.gui.domElement.classList.add("scene-inspector-gui");
     this.container.classList.add("is-visible");
+    this.addCloseButton();
 
     const bloomFolder = this.gui.addFolder("Bloom");
-
-    bloomFolder
-      .add(this.state.blooms, "bloomEnabled")
-      .name("Enabled")
-      .onChange((value: boolean) => {
-        this.manager.ApplySettings({ blooms: { bloomEnabled: value } });
-      });
 
     bloomFolder
       .add(this.state.blooms, "threshold", 0, 3, 0.01)
@@ -109,6 +103,17 @@ export class PostProcessPanel {
       )
       .name("Reset");
   } // Render
+
+  private addCloseButton(): void {
+    this.container.querySelector(".inspector-close")?.remove();
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "inspector-close";
+    close.textContent = "×";
+    close.setAttribute("aria-label", "Close Post Process");
+    close.addEventListener("click", () => this.Close());
+    this.container.appendChild(close);
+  } // addCloseButton
 
   public Dispose(): void {
     this.Close();

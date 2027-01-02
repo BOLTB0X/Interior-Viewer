@@ -22,7 +22,6 @@ export interface CupLiquidState {
 }
 
 export class Cup {
-  private group: THREE.Group | null = null;
   private bodyGeometry: THREE.LatheGeometry | null = null;
   private handleGeometry: THREE.TubeGeometry | null = null;
   private liquidGeometry: THREE.CylinderGeometry | null = null;
@@ -143,7 +142,6 @@ export class Cup {
     this.liquidMesh = liquidMesh;
     group.add(liquidMesh);
 
-    this.group = group;
     group.userData.cupController = this;
 
     this.SetLiquidState({
@@ -215,7 +213,7 @@ export class Cup {
     this.handleGeometry?.dispose();
     this.liquidGeometry?.dispose();
     this.liquidMaterial?.dispose();
-    this.group = null;
+    //this.group = null;
     this.liquidMesh = null;
     this.liquidMaterial = null;
   } // Dispose

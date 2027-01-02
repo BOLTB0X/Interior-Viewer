@@ -33,6 +33,7 @@ export class InspectorPanel {
   private onRename?: (sceneObject: SceneObject, name: string) => boolean;
   private materialManager: MaterialManager | null;
   private objectManager: ObjectManager | null;
+  private onSceneChange?: () => void;
 
   private closeButton: HTMLButtonElement;
 
@@ -41,11 +42,13 @@ export class InspectorPanel {
     onRename?: (sceneObject: SceneObject, name: string) => boolean,
     materialManager?: MaterialManager,
     objectManager?: ObjectManager,
+    onSceneChange?: () => void,
   ) {
     this.container = container;
     this.onRename = onRename;
     this.materialManager = materialManager ?? null;
     this.objectManager = objectManager ?? null;
+    this.onSceneChange = onSceneChange;
 
     this.closeButton = document.createElement("button");
     this.closeButton.className = "inspector-close";
@@ -463,6 +466,7 @@ export class InspectorPanel {
         .name("Light Color")
         .onChange((value: string) => {
           object.color.set(value);
+          this.onSceneChange?.();
           if (object instanceof THREE.PointLight) {
             this.syncLinkedLampBulb(object);
           }
@@ -472,6 +476,7 @@ export class InspectorPanel {
         .name("Intensity")
         .onChange((value: number) => {
           object.intensity = value;
+          this.onSceneChange?.();
           if (object instanceof THREE.PointLight) {
             this.syncLinkedLampBulb(object);
           }
@@ -489,12 +494,14 @@ export class InspectorPanel {
         .name("Distance")
         .onChange((value: number) => {
           object.distance = value;
+          this.onSceneChange?.();
         });
       this.gui
         .add(pointState, "decay", 0, 4, 0.05)
         .name("Decay")
         .onChange((value: number) => {
           object.decay = value;
+          this.onSceneChange?.();
         });
     }
 
@@ -510,18 +517,21 @@ export class InspectorPanel {
         .name("Sky Color")
         .onChange((value: string) => {
           object.color.set(value);
+          this.onSceneChange?.();
         });
       this.gui
         .addColor(lightState, "groundColor")
         .name("Ground Color")
         .onChange((value: string) => {
           object.groundColor.set(value);
+          this.onSceneChange?.();
         });
       this.gui
         .add(lightState, "intensity", 0)
         .name("Intensity")
         .onChange((value: number) => {
           object.intensity = value;
+          this.onSceneChange?.();
         });
     }
 
@@ -619,6 +629,7 @@ export class InspectorPanel {
       object.decay = 2;
     }
 
+    this.onSceneChange?.();
     this.render();
   } // resetSelectedObject
 
@@ -659,5 +670,5 @@ export class InspectorPanel {
       | Partial<LampControllerHandle>
       | undefined;
     controller?.SyncBulbWithLight?.();
-  }
+  } // syncLinkedLampBulb
 }

@@ -42,6 +42,8 @@ export class SceneManager {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.0;
 
@@ -80,6 +82,10 @@ export class SceneManager {
   public getRenderer(): THREE.WebGLRenderer {
     return this.renderer;
   } // getRenderer
+
+  public RequestShadowUpdate(): void {
+    this.renderer.shadowMap.needsUpdate = true;
+  } // RequestShadowUpdate
 
   public setControlsEnabled(enabled: boolean): void {
     this.controls.enabled = enabled;

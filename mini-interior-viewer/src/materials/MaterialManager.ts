@@ -25,6 +25,10 @@ export interface MaterialSettings {
   color: string;
   metalness: number;
   roughness: number;
+  envMapIntensity: number;
+  causticsStrength: number;
+  emissive?: string;
+  emissiveIntensity?: number;
   texturePath: string | null;
   textureAssetName: string | null;
   metallicMapPath: string | null;
@@ -55,13 +59,16 @@ export class MaterialManager {
   private textureLoader = new THREE.TextureLoader();
   private typeDefaultIds = new Map<string, string>();
   private defaultMaterialId: string;
+  private lampBulbMaterialId: string | null = null;
   private boxOverrides = new Map<string, Set<THREE.MeshPhysicalMaterial>>();
 
   constructor() {
     this.defaultMaterialId = this.createMaterial("Default").id;
     this.createObjectDefaultPresets();
     this.createLitPresets();
-  }
+    this.createLampBulbPreset();
+    this.createGlassPresets();
+  } // constructor
 
   private createObjectDefaultPresets(): void {
     const presets: Array<{
@@ -70,6 +77,8 @@ export class MaterialManager {
       color: string;
       roughness: number;
       metalness: number;
+      envMapIntensity: number;
+      causticsStrength: number;
     }> = [
       {
         type: "chair",
@@ -77,6 +86,8 @@ export class MaterialManager {
         color: "#8b4513",
         roughness: 0.65,
         metalness: 0,
+        envMapIntensity: 1.0,
+        causticsStrength: 1.0,
       },
       {
         type: "desk",
@@ -84,6 +95,8 @@ export class MaterialManager {
         color: "#9a6338",
         roughness: 0.65,
         metalness: 0,
+        envMapIntensity: 1.0,
+        causticsStrength: 1.0,
       },
       {
         type: "cube",
@@ -91,6 +104,8 @@ export class MaterialManager {
         color: "#ffaa55",
         roughness: 0.5,
         metalness: 0,
+        envMapIntensity: 1.0,
+        causticsStrength: 1.0,
       },
       {
         type: "sphere",
@@ -98,6 +113,17 @@ export class MaterialManager {
         color: "#6699ff",
         roughness: 0.5,
         metalness: 0,
+        envMapIntensity: 1.0,
+        causticsStrength: 1.0,
+      },
+      {
+        type: "cup",
+        name: "Default-Cup",
+        color: "#d9ecff",
+        roughness: 0.08,
+        metalness: 0,
+        envMapIntensity: 1.25,
+        causticsStrength: 1.0,
       },
     ];
 
@@ -110,12 +136,78 @@ export class MaterialManager {
         color: preset.color,
         roughness: preset.roughness,
         metalness: preset.metalness,
+        envMapIntensity: preset.envMapIntensity,
       };
       entry.savedSettings = { ...settings };
       this.applySettings(entry, settings);
       this.typeDefaultIds.set(preset.type, entry.id);
-    } // for (const preset of presets)
+    }
   } // createObjectDefaultPresets
+
+  private createGlassPresets(): void {
+    const presets: Array<{
+      name: string;
+      color: string;
+      roughness: number;
+      metalness: number;
+      envMapIntensity: number;
+      causticsStrength: number;
+      opacity: number;
+      transmission: number;
+      ior: number;
+      thickness: number;
+    }> = [
+      {
+        name: "Glass Clear",
+        color: "#eef7ff",
+        roughness: 0.06,
+        metalness: 0,
+        envMapIntensity: 1.2,
+        causticsStrength: 0.25,
+        opacity: 0.45,
+        transmission: 0.85,
+        ior: 1.52,
+        thickness: 0.08,
+      },
+      {
+        name: "Blue Glass",
+        color: "#6bb8ff",
+        roughness: 0.1,
+        metalness: 0,
+        envMapIntensity: 1.35,
+        causticsStrength: 0.45,
+        opacity: 0.65,
+        transmission: 0.72,
+        ior: 1.52,
+        thickness: 0.14,
+      },
+    ];
+
+    for (const preset of presets) {
+      const entry = this.createMaterial(preset.name, "Lit");
+      const physical = entry.material as THREE.MeshPhysicalMaterial;
+      physical.transparent = true;
+      physical.opacity = preset.opacity;
+      physical.transmission = preset.transmission;
+      physical.ior = preset.ior;
+      physical.thickness = preset.thickness;
+      physical.side = THREE.DoubleSide;
+
+      const settings: MaterialSettings = {
+        ...entry.savedSettings,
+        name: preset.name,
+        shader: "Lit",
+        color: preset.color,
+        roughness: preset.roughness,
+        metalness: preset.metalness,
+        envMapIntensity: preset.envMapIntensity,
+        causticsStrength: preset.causticsStrength,
+      };
+      entry.savedSettings = { ...settings };
+      this.applySettings(entry, settings);
+      physical.needsUpdate = true;
+    }
+  } // createGlassPresets
 
   public getDefaultMaterialForType(type: string): SceneMaterial | undefined {
     const id = this.typeDefaultIds.get(type) ?? this.defaultMaterialId;
@@ -143,6 +235,9 @@ export class MaterialManager {
       { name: "Bricks Lit", folder: "Bricks050" },
       { name: "Metal Lit", folder: "Metal049A" },
       { name: "Grass Lit", folder: "Grass004" },
+      { name: "Plaster Lit", folder: "Plaster004" },
+      { name: "Wood2 Lit", folder: "Wood096" },
+      { name: "Wood3 Lit", folder: "Wood028" },
     ];
 
     for (const preset of presets) {
@@ -158,10 +253,14 @@ export class MaterialManager {
       const normal = find("_NormalGL");
       const ao = find("_AmbientOcclusion");
       const height = find("_Displacement");
+      const isMetalPreset = preset.name === "Metal Lit";
       const settings: MaterialSettings = {
         ...sceneMaterial.savedSettings,
         name: preset.name,
         shader: "Lit",
+        metalness: isMetalPreset ? 1.0 : 0.0,
+        roughness: isMetalPreset ? 1.0 : 0.5,
+        envMapIntensity: isMetalPreset ? 1.35 : 1.0,
         displacementScale: 0.02,
         texturePath: base,
         textureAssetName:
@@ -183,7 +282,7 @@ export class MaterialManager {
       };
       this.saveSettings(sceneMaterial.id, settings);
     }
-  }
+  } // createLitPresets
 
   public getAssets(): MaterialAsset[] {
     return Object.entries(textureModules)
@@ -196,7 +295,7 @@ export class MaterialManager {
         url,
       }))
       .sort((a, b) => a.name.localeCompare(b.name));
-  } // getAssets
+  }
 
   public getAssetsByKind(
     kind: "base" | "metallic" | "roughness" | "normal" | "ao" | "displacement",
@@ -210,11 +309,11 @@ export class MaterialManager {
       displacement: /(Displacement|Height)/i,
     };
     return this.getAssets().filter((asset) => patterns[kind].test(asset.name));
-  }
+  } // getAssets
 
   public updateShaderGlobals(camera: THREE.Camera): void {
     void camera;
-  }
+  } // updateShaderGlobals
 
   public getMaterials(): SceneMaterial[] {
     return Array.from(this.materials.values());
@@ -226,11 +325,11 @@ export class MaterialManager {
 
   public isDefaultMaterial(id: string): boolean {
     return id === this.defaultMaterialId;
-  }
+  } // isDefaultMaterial
 
   public getDefaultMaterial(): SceneMaterial | undefined {
     return this.materials.get(this.defaultMaterialId);
-  }
+  } // getDefaultMaterial
 
   public initDefaultFromObject(
     object: THREE.Object3D,
@@ -240,7 +339,21 @@ export class MaterialManager {
 
     this.assignToObject(defaultMaterial.id, object);
     return defaultMaterial;
-  }
+  } // initDefaultFromObject
+
+  public getDefaultMaterialId(): string {
+    return this.defaultMaterialId;
+  } // getDefaultMaterialId
+
+  public getTypeDefaultMaterialId(type: string): string | undefined {
+    return this.typeDefaultIds.get(type);
+  } // getTypeDefaultMaterialId
+
+  public getTypeDefaultMaterial(type: string): SceneMaterial | undefined {
+    const id = this.typeDefaultIds.get(type);
+    if (!id) return undefined;
+    return this.materials.get(id);
+  } // getTypeDefaultMaterial
 
   public createMaterial(
     name: string,
@@ -256,6 +369,7 @@ export class MaterialManager {
             color: 0xffffff,
             roughness: 0.5,
             metalness: 0,
+            envMapIntensity: 1.0,
           });
 
     const sceneMaterial: SceneMaterial = {
@@ -272,6 +386,8 @@ export class MaterialManager {
         color: "#ffffff",
         metalness: 0,
         roughness: 0.5,
+        envMapIntensity: 1.0,
+        causticsStrength: 0,
         texturePath: null,
         textureAssetName: null,
         metallicMapPath: null,
@@ -302,8 +418,9 @@ export class MaterialManager {
       color: 0xffffff,
       roughness: 0.5,
       metalness: 0,
+      envMapIntensity: 1.0,
     });
-  }
+  } // createTexturedLitMaterial
 
   public renameMaterial(id: string, name: string): boolean {
     const sceneMaterial = this.materials.get(id);
@@ -346,6 +463,7 @@ export class MaterialManager {
 
     object.traverse((child) => {
       if (child instanceof THREE.Mesh) {
+        if (child.userData.keepOwnMaterial) return;
         if (
           child.geometry instanceof THREE.BoxGeometry &&
           sceneMaterial.material instanceof THREE.MeshPhysicalMaterial
@@ -357,6 +475,7 @@ export class MaterialManager {
           if (!override) {
             override = sceneMaterial.material.clone();
             override.name = `${sceneMaterial.material.name}_BoxSafe`;
+            override.envMapIntensity = sceneMaterial.material.envMapIntensity;
             override.displacementMap = null;
             override.displacementScale = 0;
             const overrides = this.boxOverrides.get(id) ?? new Set();
@@ -369,7 +488,7 @@ export class MaterialManager {
         child.material = sceneMaterial.material;
       }
     });
-  } // assignToObject
+  } // setTextureTiling
 
   public getMaterialByThreeMaterial(
     material: THREE.Material,
@@ -385,7 +504,7 @@ export class MaterialManager {
       }
     }
     return undefined;
-  }
+  } // getMaterialByThreeMaterial
 
   public updateLive(id: string, settings: Partial<MaterialSettings>): void {
     const sceneMaterial = this.materials.get(id);
@@ -394,7 +513,7 @@ export class MaterialManager {
     const next = { ...sceneMaterial.savedSettings, ...settings };
     sceneMaterial.savedSettings = next;
     this.applySettings(sceneMaterial, next);
-  }
+  } // updateLive
 
   public getSavedSettings(id: string): MaterialSettings | null {
     const sceneMaterial = this.materials.get(id);
@@ -402,17 +521,20 @@ export class MaterialManager {
     if (!sceneMaterial) return null;
 
     return { ...sceneMaterial.savedSettings };
+  } // getSavedSettings
+
+  public getCausticsStrength(material: THREE.Material): number {
+    const entry = this.getMaterialByThreeMaterial(material);
+    return entry?.savedSettings.causticsStrength ?? 0;
   }
 
-  // Inspector에서 조작한 임시 설정을 실제 Material에 미리보기
   public previewSettings(id: string, settings: MaterialSettings): void {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial) return;
 
     this.applySettings(sceneMaterial, settings);
-  }
+  } // previewSettings
 
-  // 저장 버튼을 눌렀을 때 호출
   public saveSettings(id: string, settings: MaterialSettings): void {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial) return;
@@ -420,9 +542,8 @@ export class MaterialManager {
     sceneMaterial.savedSettings = { ...settings };
 
     this.applySettings(sceneMaterial, settings);
-  }
+  } // saveSettings
 
-  // 저장된 설정으로 되돌리기
   public discardChanges(id: string): void {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial) return;
@@ -430,7 +551,6 @@ export class MaterialManager {
     this.applySettings(sceneMaterial, sceneMaterial.savedSettings);
   } // discardChanges
 
-  // Material을 삭제하고, 해당 Material을 사용하는 Object들은 Default Material로 변경
   public deleteMaterial(id: string, objects: THREE.Object3D[]): boolean {
     const sceneMaterial = this.materials.get(id);
     if (!sceneMaterial || this.isProtectedDefaultMaterial(sceneMaterial.id)) {
@@ -457,7 +577,6 @@ export class MaterialManager {
     return true;
   } // deleteMaterial
 
-  // 실제 Three.js Material에 설정 적용
   private applySettings(
     sceneMaterial: SceneMaterial,
     settings: MaterialSettings,
@@ -471,6 +590,7 @@ export class MaterialManager {
     material.color.set(settings.color);
     material.metalness = settings.metalness;
     material.roughness = settings.roughness;
+    material.envMapIntensity = settings.envMapIntensity ?? 1.0;
     material.normalScale.set(settings.normalScale, settings.normalScale);
     material.aoMapIntensity = settings.aoIntensity;
     material.displacementScale = settings.displacementScale;
@@ -496,9 +616,19 @@ export class MaterialManager {
     for (const override of this.boxOverrides.get(sceneMaterial.id) ?? []) {
       override.copy(material);
       override.name = `${material.name}_BoxSafe`;
+      override.envMapIntensity = material.envMapIntensity;
       override.displacementMap = null;
       override.displacementScale = 0;
       override.needsUpdate = true;
+    }
+
+    if (material instanceof THREE.MeshStandardMaterial) {
+      if (settings.emissive !== undefined) {
+        material.emissive.set(settings.emissive);
+      }
+      if (settings.emissiveIntensity !== undefined) {
+        material.emissiveIntensity = settings.emissiveIntensity;
+      }
     }
   } // applySettings
 
@@ -542,5 +672,52 @@ export class MaterialManager {
       material.displacementMap = texture;
     }
     material.needsUpdate = true;
-  }
+  } // applyMap
+
+  public isGlassMaterial(material: THREE.Material): boolean {
+    if (!(material instanceof THREE.MeshPhysicalMaterial)) return false;
+    const entry = this.getMaterialByThreeMaterial(material);
+    const name = entry?.name ?? material.name;
+    const isNamedGlass = name === "Glass Clear" || name === "Blue Glass";
+    const strength = entry?.savedSettings.causticsStrength ?? 0;
+    return isNamedGlass || material.transmission > 0.2 || strength > 0;
+  } // isGlassMaterial
+
+  public getLampBulbMaterial(): SceneMaterial | undefined {
+    return this.lampBulbMaterialId
+      ? this.materials.get(this.lampBulbMaterialId)
+      : undefined;
+  } // getLampBulbMaterial
+
+  private createLampBulbPreset(): void {
+    const name = "Lamp Bulb";
+    const sceneMaterial = this.createMaterial(name, "Lit");
+    const physical = sceneMaterial.material as THREE.MeshPhysicalMaterial;
+
+    physical.transparent = true;
+    physical.opacity = 0.92;
+    physical.transmission = 0.35;
+    physical.ior = 1.48;
+    physical.thickness = 0.06;
+    physical.clearcoat = 0.4;
+    physical.clearcoatRoughness = 0.12;
+
+    const settings: MaterialSettings = {
+      ...sceneMaterial.savedSettings,
+      name,
+      shader: "Lit",
+      color: "#fff1d6",
+      metalness: 0.0,
+      roughness: 0.15,
+      envMapIntensity: 1.2,
+      causticsStrength: 0,
+      emissive: "#ffb36b",
+      emissiveIntensity: 2.5,
+    };
+
+    sceneMaterial.savedSettings = { ...settings };
+    this.applySettings(sceneMaterial, settings);
+    physical.needsUpdate = true;
+    this.lampBulbMaterialId = sceneMaterial.id;
+  } // createLampBulbPreset
 }

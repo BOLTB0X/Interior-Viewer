@@ -5,7 +5,10 @@ export type SceneItemType =
   | "sphere"
   | "cube"
   | "desk"
+  | "cup"
+  | "lamp"
   | "directionalLight"
+  | "pointLight"
   | "hemisphereLight"
   | "camera";
 
@@ -19,7 +22,7 @@ export interface SceneItem {
   object: THREE.Object3D;
 }
 
-export type ObjectType = "chair" | "sphere" | "cube" | "desk";
+export type ObjectType = "chair" | "sphere" | "cube" | "desk" | "cup" | "lamp";
 
 export interface SceneObject extends SceneItem {
   category: SceneItemCategory;

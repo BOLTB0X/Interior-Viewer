@@ -17,6 +17,7 @@ export class HierarchyPanel {
   private materialManager: MaterialManager;
   private folderElements = new Map<string, HTMLElement>();
 
+  private isCollapsed = false;
   private selectedId: string | null = null;
   private suppressInspectorId: string | null = null;
   private movingId: string | null = null;
@@ -35,6 +36,12 @@ export class HierarchyPanel {
   private onMoveStart?: (object: SceneObject) => void;
   private onMoveEnd?: (object: SceneObject) => void;
 
+  private environmentEnabled = true;
+  private onEnvironmentToggle?: (enabled: boolean) => void;
+  private onEnvironmentBake?: () => void;
+  private onPostProcessOpen?: () => void;
+  private onCollapseChange?: (collapsed: boolean) => void;
+
   constructor(
     container: HTMLElement,
     objectManager: ObjectManager,
@@ -44,6 +51,10 @@ export class HierarchyPanel {
     onMoveEnd?: (object: SceneObject) => void,
     onInspectorOpen?: (object: SceneObject) => void,
     onMaterialOpen?: (material: SceneMaterial) => void,
+    onEnvironmentToggle?: (enabled: boolean) => void,
+    onEnvironmentBake?: () => void,
+    onPostProcessOpen?: () => void,
+    onCollapseChange?: (collapsed: boolean) => void,
   ) {
     this.container = container;
     this.objectManager = objectManager;
@@ -53,9 +64,23 @@ export class HierarchyPanel {
     this.onMoveEnd = onMoveEnd;
     this.onInspectorOpen = onInspectorOpen;
     this.onMaterialOpen = onMaterialOpen;
-
+    this.onEnvironmentToggle = onEnvironmentToggle;
+    this.onEnvironmentBake = onEnvironmentBake;
+    this.onPostProcessOpen = onPostProcessOpen;
+    this.onCollapseChange = onCollapseChange;
     this.render();
   }
+
+  public SetCollapsed(collapsed: boolean): void {
+    if (this.isCollapsed === collapsed) return;
+    this.isCollapsed = collapsed;
+    this.onCollapseChange?.(this.isCollapsed);
+    this.render();
+  } // SetCollapsed
+
+  public IsCollapsed(): boolean {
+    return this.isCollapsed;
+  } // IsCollapsed
 
   public render(): void {
     this.container.replaceChildren();
@@ -64,11 +89,33 @@ export class HierarchyPanel {
 
     const tree = document.createElement("div");
     tree.className = "unity-hierarchy";
+    tree.classList.toggle("is-collapsed", this.isCollapsed);
 
     const title = document.createElement("div");
     title.className = "unity-hierarchy-title";
-    title.textContent = "Hierarchy";
+
+    const titleText = document.createElement("span");
+    titleText.textContent = "Hierarchy";
+
+    const collapseButton = document.createElement("button");
+    collapseButton.type = "button";
+    collapseButton.className = "unity-collapse-button";
+    collapseButton.textContent = this.isCollapsed ? "+" : "−";
+    collapseButton.title = this.isCollapsed
+      ? "Expand Hierarchy"
+      : "Collapse Hierarchy";
+    collapseButton.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.SetCollapsed(!this.isCollapsed);
+    });
+
+    title.append(titleText, collapseButton);
     tree.appendChild(title);
+
+    if (this.isCollapsed) {
+      this.container.appendChild(tree);
+      return;
+    }
 
     const sceneRow = this.createFolderRow("Scene", "scene", this.sceneOpen);
     sceneRow.addEventListener("click", () => {
@@ -82,6 +129,8 @@ export class HierarchyPanel {
       this.addCategory(tree, "lights", "Lights");
       this.addCategory(tree, "cameras", "Cameras");
       this.addCategory(tree, "materials", "Materials");
+      this.addEnvironmentRow(tree);
+      this.addPostProcessRow(tree);
     }
 
     this.container.appendChild(tree);
@@ -181,6 +230,8 @@ export class HierarchyPanel {
       { label: "Cube", type: "cube" },
       { label: "Chair", type: "chair" },
       { label: "Desk", type: "desk" },
+      { label: "Cup", type: "cup" },
+      { label: "Lamp", type: "lamp" },
     ];
 
     for (const option of options) {
@@ -304,7 +355,8 @@ export class HierarchyPanel {
     eye.title = sceneObject.object.visible ? "Hide" : "Show";
     eye.addEventListener("click", (event) => {
       event.stopPropagation();
-      sceneObject.object.visible = !sceneObject.object.visible;
+      const nextVisible = !sceneObject.object.visible;
+      this.setObjectVisibilitySynced(sceneObject, nextVisible);
       this.render();
     });
 
@@ -350,30 +402,34 @@ export class HierarchyPanel {
     });
 
     return row;
-  }
+  } // createItemRow
 
   private getIconUrl(sceneObject: SceneObject): string | null {
     if (sceneObject.type === "camera") return cameraIconUrl;
     if (sceneObject.type === "hemisphereLight") return ambientLightIconUrl;
-    if (sceneObject.type === "directionalLight") {
+    if (
+      sceneObject.type === "directionalLight" ||
+      sceneObject.type === "pointLight"
+    ) {
       return directionalLightIconUrl;
     }
     return null;
-  }
+  } // getIconUrl
 
   private getObjectIcon(sceneObject: SceneObject): string {
+    if (sceneObject.type === "pointLight") return "✦";
     if (sceneObject.type === "sphere") return "●";
-    if (sceneObject.type === "chair") return "▥";
-    if (sceneObject.type === "desk") return "▤";
+    if (sceneObject.type === "chair") return "🪑";
+    if (sceneObject.type === "desk") return "┏┓";
     return "◇";
-  }
+  } // getObjectIcon
 
   private selectObject(id: string): void {
     this.selectedId = id;
     const object = this.objectManager.getObject(id);
     this.onSelect?.(object ?? null);
     this.updateSelectionStyle();
-  }
+  } // selectObject
 
   private toggleMove(sceneObject: SceneObject): void {
     if (this.movingId === sceneObject.id) {
@@ -386,42 +442,157 @@ export class HierarchyPanel {
     }
     this.movingId = sceneObject.id;
     this.onMoveStart?.(sceneObject);
-  }
+  } // toggleMove
 
   public finishMove(sceneObject: SceneObject): void {
     if (this.movingId !== sceneObject.id) return;
     this.movingId = null;
     this.onMoveEnd?.(sceneObject);
     this.render();
-  }
+  } // finishMove
 
   private deleteObject(id: string): void {
     const sceneObject = this.objectManager.getObject(id);
+    const linkedLightId = sceneObject?.object.userData.linkedLightId as
+      | string
+      | undefined;
+
     if (sceneObject) this.deletedObjects.set(id, sceneObject);
+    if (linkedLightId) {
+      const linkedLight = this.objectManager.getObject(linkedLightId);
+      if (linkedLight) this.deletedObjects.set(linkedLightId, linkedLight);
+    }
+
     this.objectManager.removeObject(id);
 
-    if (this.movingId === id) {
+    if (
+      this.movingId === id ||
+      (linkedLightId && this.movingId === linkedLightId)
+    ) {
       this.movingId = null;
       if (sceneObject) this.onMoveEnd?.(sceneObject);
     }
-    if (this.selectedId === id) {
+    if (
+      this.selectedId === id ||
+      (linkedLightId && this.selectedId === linkedLightId)
+    ) {
       this.selectedId = null;
       this.onSelect?.(null);
     }
     this.render();
-  }
+  } // deleteObject
 
   public refresh(): void {
     this.render();
-  }
+  } // refresh
 
   public getSelectedId(): string | null {
     return this.selectedId;
-  }
+  } // getSelectedId
 
   private updateSelectionStyle(): void {
     for (const [id, element] of this.folderElements) {
       element.classList.toggle("is-selected", id === this.selectedId);
     }
-  }
+  } // updateSelectionStyle
+
+  private addEnvironmentRow(tree: HTMLElement): void {
+    const row = document.createElement("div");
+    row.className = "unity-item-row unity-environment-row";
+    row.style.paddingLeft = "34px";
+
+    const icon = document.createElement("span");
+    icon.className = "unity-object-icon";
+    icon.textContent = "◐";
+
+    const name = document.createElement("span");
+    name.className = "unity-item-name";
+    name.textContent = "Environment Map";
+
+    const bake = document.createElement("button");
+    bake.type = "button";
+    bake.className = "unity-row-action unity-bake";
+    bake.textContent = "Bake";
+    bake.title = "Bake Environment Map";
+    bake.style.display = "inline-flex";
+    bake.style.alignItems = "center";
+    bake.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.onEnvironmentBake?.();
+    });
+
+    const eye = document.createElement("button");
+    eye.type = "button";
+    eye.className = "unity-eye";
+    eye.textContent = this.environmentEnabled ? "◉" : "○";
+    eye.title = this.environmentEnabled
+      ? "Disable Environment Map"
+      : "Enable Environment Map";
+    eye.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.environmentEnabled = !this.environmentEnabled;
+      this.onEnvironmentToggle?.(this.environmentEnabled);
+      this.render();
+    });
+
+    row.append(icon, name, bake, eye);
+    tree.appendChild(row);
+  } // addEnvironmentRow
+
+  private setObjectVisibilitySynced(
+    sceneObject: SceneObject,
+    visible: boolean,
+  ): void {
+    sceneObject.object.visible = visible;
+
+    const lampController = sceneObject.object.userData.lampController as
+      | { SetEnabled?: (enabled: boolean) => void }
+      | undefined;
+    lampController?.SetEnabled?.(visible);
+
+    const linkedLightId = sceneObject.object.userData.linkedLightId as
+      | string
+      | undefined;
+    if (linkedLightId) {
+      const linkedLight = this.objectManager.getObject(linkedLightId);
+      if (linkedLight) {
+        linkedLight.object.visible = visible;
+      }
+    }
+
+    const ownerLampId = sceneObject.object.userData.ownerLampId as
+      | string
+      | undefined;
+    if (ownerLampId) {
+      const ownerLamp = this.objectManager.getObject(ownerLampId);
+      if (ownerLamp) {
+        const ownerController = ownerLamp.object.userData.lampController as
+          | { SetEnabled?: (enabled: boolean) => void }
+          | undefined;
+        ownerController?.SetEnabled?.(visible);
+      }
+    }
+  } // setObjectVisibilitySynced
+
+  private addPostProcessRow(tree: HTMLElement): void {
+    const row = document.createElement("div");
+    row.className = "unity-item-row unity-postprocess-row";
+    row.style.paddingLeft = "34px";
+
+    const icon = document.createElement("span");
+    icon.className = "unity-object-icon";
+    icon.textContent = "🪄";
+
+    const name = document.createElement("span");
+    name.className = "unity-item-name";
+    name.textContent = "Post Process";
+
+    row.addEventListener("click", (event) => {
+      event.stopPropagation();
+      this.onPostProcessOpen?.();
+    });
+
+    row.append(icon, name);
+    tree.appendChild(row);
+  } // addPostProcessRow
 }

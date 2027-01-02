@@ -4,38 +4,70 @@ import "./css/hierarchyPanel.css";
 import * as THREE from "three";
 
 import { SceneManager } from "./core/SceneManager";
-import { Room } from "./objects/Room";
-import { ObjectManager } from "./objects/ObjectManager";
-
+// Editor Panels
 import { HierarchyPanel } from "./editor/HierarchyPanel";
 import { InspectorPanel } from "./editor/InspectorPanel";
+import { PostProcessPanel } from "./editor/PostProcessPanel";
+// Types
 import type { SceneObject } from "./objects/SceneObject";
+import { Room } from "./objects/Room";
+import { ObjectManager } from "./objects/ObjectManager";
+// Materials
 import { MaterialManager } from "./materials/MaterialManager";
 import { MaterialInspector } from "./materials/MaterialInspector";
+// Assets
 import ambientLightIconUrl from "./assets/ambientLight.png";
 import directionalLightIconUrl from "./assets/directionalLight.png";
 import cameraIconUrl from "./assets/camera.png";
+// effects
+import { GlassCaustics } from "./effects/GlassCaustics";
+import { PostProcessManager } from "./effects/PostProcessManager";
 
 // Initialize Scene
 const sceneManager = new SceneManager();
+const renderer = sceneManager.getRenderer();
 const scene = sceneManager.getScene();
+const materialManager = new MaterialManager();
+const camera = sceneManager.getCamera();
+const objectManager = new ObjectManager(scene, materialManager);
 
 // Create Room
 const room = new Room();
-room.create(scene);
+//room.create(scene);
+const blueGlass = materialManager
+  .getMaterials()
+  .find((m) => m.name === "Blue Glass")?.material;
+const clearGlass = materialManager
+  .getMaterials()
+  .find((m) => m.name === "Glass Clear")?.material;
+
+const woodLit = materialManager
+  .getMaterials()
+  .find((m) => m.name === "Wood Lit")?.material;
+const plasterLit = materialManager
+  .getMaterials()
+  .find((m) => m.name === "Plaster Lit")?.material;
+
+room.create(scene, {
+  glass: { left: blueGlass, back: clearGlass },
+  materials: { floor: woodLit, wall: plasterLit },
+});
+
+const glassCaustics = new GlassCaustics({ materialManager });
+const floorMesh = room.GetFloorMesh();
+if (floorMesh) glassCaustics.AttachToFloor(floorMesh);
+if (blueGlass) glassCaustics.AttachToGlassMaterial(blueGlass);
+if (clearGlass) glassCaustics.AttachToGlassMaterial(clearGlass);
+glassCaustics.AttachToSceneReceivers([], [scene]);
 
 // Lighting
 const ambientLight = new THREE.HemisphereLight(0xffffff, 0x444444, 2.0);
-
 scene.add(ambientLight);
 
 const directionalLight = new THREE.DirectionalLight(0xffffff, 3.0);
-
 directionalLight.position.set(3, 7, 4);
 directionalLight.castShadow = true;
-
 directionalLight.shadow.mapSize.set(2048, 2048);
-
 scene.add(directionalLight);
 
 const textureLoader = new THREE.TextureLoader();
@@ -70,24 +102,18 @@ const cameraIcon = createSceneIcon(
   0.75,
 );
 
-// Object Manager
-const objectManager = new ObjectManager(scene);
-const materialManager = new MaterialManager();
-
 objectManager.registerObject(
   ambientLight,
   "hemisphereLight",
   "light",
   "Ambient Light",
 );
-
 objectManager.registerObject(
   directionalLight,
   "directionalLight",
   "light",
   "Directional Light",
 );
-
 objectManager.registerObject(
   sceneManager.getCamera(),
   "camera",
@@ -96,17 +122,14 @@ objectManager.registerObject(
 );
 
 const hierarchyContainer = document.getElementById("hierarchy-panel");
-
 if (!hierarchyContainer) {
   throw new Error("Hierarchy panel element not found.");
 }
 
 let selectedObject: SceneObject | null = null;
-
 let movingObject: SceneObject | null = null;
 
 const inspectorContainer = document.getElementById("inspector-panel");
-
 if (!inspectorContainer) {
   throw new Error("Inspector panel element not found.");
 }
@@ -115,11 +138,9 @@ const inspectorPanel = new InspectorPanel(
   inspectorContainer,
   (object, name) => {
     const renamed = objectManager.renameObject(object.id, name);
-
     if (renamed) {
       hierarchyPanel.refresh();
     }
-
     return renamed;
   },
   materialManager,
@@ -128,7 +149,6 @@ const inspectorPanel = new InspectorPanel(
 const materialInspectorContainer = document.getElementById(
   "material-inspector-panel",
 );
-
 if (!materialInspectorContainer) {
   throw new Error("Material inspector panel element not found.");
 }
@@ -138,6 +158,73 @@ const materialInspector = new MaterialInspector(
   materialManager,
 );
 
+const postProcessContainer = document.getElementById("postprocess-panel");
+if (!postProcessContainer) {
+  throw new Error("Post-process panel element not found.");
+}
+
+const postProcessManager = new PostProcessManager(renderer, scene, camera);
+const postProcessPanel = new PostProcessPanel(
+  postProcessContainer,
+  postProcessManager,
+);
+
+const bakeRoomEnvironment = (): void => {
+  const beforeUuid = scene.environment?.uuid;
+  const baked = sceneManager.BakeEnvironment({
+    position: new THREE.Vector3(0, 1.5, 0),
+    size: 256,
+    intensity: 1.0,
+    excludeObjects: collectBakeExcludeObjects(),
+  });
+  console.log("[EnvBake]", beforeUuid, "->", baked.uuid);
+};
+
+const collectBakeExcludeObjects = (): THREE.Object3D[] => {
+  const excludes: THREE.Object3D[] = [
+    ambientLightIcon,
+    directionalLightIcon,
+    cameraIcon,
+  ];
+
+  for (const item of objectManager.getObjects()) {
+    if (item.category !== "object") continue;
+
+    let hasMetalMaterial = false;
+    item.object.traverse((child) => {
+      if (!(child instanceof THREE.Mesh)) return;
+      const mats = Array.isArray(child.material)
+        ? child.material
+        : [child.material];
+      for (const mat of mats) {
+        const sceneMat = materialManager.getMaterialByThreeMaterial(mat);
+        if (
+          sceneMat?.name === "Metal Lit" ||
+          (sceneMat?.savedSettings.metalness ?? 0) >= 0.8 ||
+          (mat instanceof THREE.MeshStandardMaterial && mat.metalness >= 0.8)
+        ) {
+          hasMetalMaterial = true;
+        }
+      }
+    });
+
+    if (hasMetalMaterial) {
+      excludes.push(item.object);
+    }
+  }
+
+  return excludes;
+};
+
+sceneManager.setRenderHandler(() => {
+  postProcessManager.Render();
+});
+
+window.addEventListener("resize", () => {
+  const size = renderer.getDrawingBufferSize(new THREE.Vector2());
+  postProcessManager.Resize(size.x, size.y);
+});
+
 const hierarchyPanel = new HierarchyPanel(
   hierarchyContainer,
   objectManager,
@@ -145,8 +232,8 @@ const hierarchyPanel = new HierarchyPanel(
   (object) => {
     selectedObject = object;
     materialInspector.close();
+    postProcessPanel.Close();
     inspectorPanel.select(object);
-
     console.log("Selected Object:", selectedObject);
   },
   (object) => {
@@ -158,13 +245,32 @@ const hierarchyPanel = new HierarchyPanel(
     sceneManager.setControlsEnabled(true);
   },
   () => {
+    materialInspector.close();
+    postProcessPanel.Close();
     inspectorPanel.open();
   },
   (material) => {
     inspectorPanel.close();
+    postProcessPanel.Close();
     materialInspector.open(material);
   },
+  (enabled) => {
+    sceneManager.SetEnvironmentEnabled(enabled);
+  },
+  () => {
+    bakeRoomEnvironment();
+  },
+  () => {
+    console.log("[PostProcess] open clicked");
+    inspectorPanel.close();
+    materialInspector.close();
+    postProcessPanel.Open();
+  },
 );
+
+requestAnimationFrame(() => {
+  bakeRoomEnvironment();
+});
 
 const raycaster = new THREE.Raycaster();
 const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
@@ -228,9 +334,21 @@ const syncSceneIcons = (): void => {
 };
 
 syncSceneIcons();
+const startTime = performance.now();
 sceneManager.setBeforeRender(() => {
   syncSceneIcons();
   materialManager.updateShaderGlobals(sceneManager.getCamera());
+
+  const sceneObjects = objectManager.getObjects().map((item) => item.object);
+  glassCaustics.AttachToGlasses(sceneObjects);
+  glassCaustics.AttachToSceneReceivers(sceneObjects, [scene]);
+
+  const elapsed = (performance.now() - startTime) * 0.001;
+  glassCaustics.UpdateGlasses(
+    elapsed,
+    directionalLight,
+    directionalLight.visible ? sceneObjects : [],
+  );
 });
 
 // Debug
